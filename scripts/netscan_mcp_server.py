@@ -63,7 +63,11 @@ mcp = MCPServer(
         "netscan_context first, and inspect module help when needed. Scanner tools enqueue "
         "background jobs: retain the returned scan_id, poll netscan_scan_status, then call "
         "netscan_scan_result. run_netscan is an argv-style fallback for CLI "
-        "features that cannot be represented by a typed tool. Do not infer that a capability "
+        "features that cannot be represented by a typed tool. run_command can run a "
+        "local command as an argv list without a shell and records its invocation in the "
+        "configured Elasticsearch session when Elasticsearch is enabled. Use it only for "
+        "commands authorized by the operator. "
+        "Do not infer that a capability "
         "is absent from the lack of a same-named top-level command: inspect the relevant typed "
         "tool and its native help. In particular, NFS discovery, exports, and recursive listing "
         "are provided by netscan_rpcscan; Windows WMI execution is provided by "
@@ -119,6 +123,7 @@ async def netscan_status() -> dict[str, object]:
         "scan_execution_enabled": env_flag("NETSCAN_MCP_ENABLE_RUN"),
         "allowed_modules": list(allowed_modules()),
         "typed_tools": [f"netscan_{module}" for module in allowed_modules()],
+        "command_tool": "run_command",
         "maximum_timeout_seconds": maximum_timeout(),
         "maximum_output_bytes": maximum_output(),
         "maximum_concurrent_jobs": JOB_MANAGER.max_workers,
@@ -401,6 +406,23 @@ async def run_netscan(
     except MCPRuntimeError as exc:
         raise ToolError(str(exc)) from exc
     return result
+
+
+@mcp.tool()
+async def run_command(
+    command: list[str],
+    timeout_seconds: Annotated[int, Field(ge=1, le=maximum_timeout())] = 300,
+) -> dict[str, object]:
+    """Start any permitted local argv command and audit its invocation in Elasticsearch.
+
+    The command runs without a shell, under the normal MCP execution gate, job pool,
+    timeout, cancellation, and output limits. When Elasticsearch is enabled, its invocation
+    is recorded as a standard NetScan tool document in the configured session before it starts.
+    """
+    try:
+        return JOB_MANAGER.start_command(command, timeout_seconds)
+    except MCPRuntimeError as exc:
+        raise ToolError(str(exc)) from exc
 
 
 def _argument_type(spec: ArgumentSpec, modules: tuple[ModuleSpec, ...]) -> Any:

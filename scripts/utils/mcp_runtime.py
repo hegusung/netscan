@@ -260,6 +260,36 @@ def prepare_module(
     )
 
 
+def prepare_command(
+    command: Sequence[str],
+    timeout_seconds: int,
+) -> PreparedCommand:
+    """Validate a local argv command for bounded MCP execution without a shell."""
+    validated_command = validate_arguments(command)
+    if not validated_command or not validated_command[0].strip():
+        raise MCPRuntimeError("command must contain an executable")
+
+    if not env_flag("NETSCAN_MCP_ENABLE_RUN"):
+        raise MCPRuntimeError(
+            "Command execution is disabled. Set NETSCAN_MCP_ENABLE_RUN=true in the "
+            "MCP server environment after confirming that the command is authorized."
+        )
+
+    if not isinstance(timeout_seconds, int) or isinstance(timeout_seconds, bool):
+        raise MCPRuntimeError("timeout_seconds must be an integer")
+    max_timeout = maximum_timeout()
+    if timeout_seconds < 1 or timeout_seconds > max_timeout:
+        raise MCPRuntimeError(f"timeout_seconds must be between 1 and {max_timeout}")
+
+    return PreparedCommand(
+        module="command",
+        arguments=tuple(validated_command),
+        timeout_seconds=timeout_seconds,
+        command=tuple(validated_command),
+        environment=os.environ.copy(),
+    )
+
+
 def run_module(
     module: str,
     arguments: Sequence[str],

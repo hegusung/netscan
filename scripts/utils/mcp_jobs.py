@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
 
-from utils.mcp_elasticsearch import elasticsearch_context
+from utils.mcp_elasticsearch import elasticsearch_context, log_command_invocation
 from utils.events import normalize_output_event, redact_sensitive_text
 from utils.mcp_state import atomic_json_write, state_directory
 from utils.mcp_runtime import (
@@ -26,6 +26,7 @@ from utils.mcp_runtime import (
     MCPRuntimeError,
     PROJECT_ROOT,
     maximum_output,
+    prepare_command,
     prepare_module,
     terminate_process_group,
 )
@@ -148,11 +149,44 @@ class ScanJobManager:
             environment = dict(prepared.environment)
             environment.update(secret_environment)
             prepared = replace(prepared, environment=environment)
-        es_context = elasticsearch_context(check_connection=False)
-        es_context["persistence_expected"] = bool(
-            es_context["enabled"] and "--nodb" not in prepared.arguments
+        return self._start_prepared(prepared, context=context)
+
+    def start_command(
+        self,
+        command: Sequence[str],
+        timeout_seconds: int,
+    ) -> dict[str, Any]:
+        prepared = prepare_command(command, timeout_seconds)
+        audit = log_command_invocation(prepared.command)
+        elasticsearch_run = {
+            "reported": bool(audit["logged"]),
+            "documents_processed": 1 if audit["logged"] else None,
+            "documents_indexed": 1 if audit["logged"] else None,
+            "documents_failed": 0 if audit["logged"] else None,
+            "documents_written_to_file": 0 if audit["logged"] else None,
+        }
+        return self._start_prepared(
+            prepared,
+            context={"command_audit": audit},
+            persistence_expected=bool(audit["logged"]),
+            elasticsearch_run=elasticsearch_run,
         )
-        es_context["run"] = {
+
+    def _start_prepared(
+        self,
+        prepared: Any,
+        *,
+        context: dict[str, Any] | None = None,
+        persistence_expected: bool | None = None,
+        elasticsearch_run: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        es_context = elasticsearch_context(check_connection=False)
+        if persistence_expected is None:
+            persistence_expected = bool(
+                es_context["enabled"] and "--nodb" not in prepared.arguments
+            )
+        es_context["persistence_expected"] = persistence_expected
+        es_context["run"] = elasticsearch_run or {
             "reported": False,
             "documents_processed": None,
             "documents_indexed": None,

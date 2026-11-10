@@ -62,6 +62,10 @@ General-purpose tools are also available:
 - `netscan_scan_artifacts`: list files produced by a completed job and their
   confined resource URIs.
 - `run_netscan`: enqueue a command using an argv-style list.
+- `run_command`: enqueue any local executable available to the server process,
+  with arbitrary argv arguments. It runs without a shell and records a standard
+  `tool` invocation document in the configured Elasticsearch session before
+  execution when Elasticsearch is enabled.
 
 Clients that support MCP resources can read the same output from
 `netscan://scans/{scan_id}/output`. Output is bounded by
@@ -255,6 +259,12 @@ Starting the root launcher enables scan execution; set
 module-level: individual scanners may also offer brute-force, exploit, or
 remote-command options. Run the server only for a trusted MCP host and set
 `NETSCAN_MCP_ALLOWED_MODULES` when a deployment should use a smaller subset.
+
+`run_command` uses the same execution gate, timeout, concurrency, cancellation, and
+output limits. It accepts any executable available to the server process and its arguments
+as a list, without shell expansion or operators. It runs with the server process's OS
+permissions. When Elasticsearch is enabled, the command line is stored in the same
+session-scoped `tool` document format used by scanner commands.
 
 The server runs a bounded pool of background commands (four by default). Each
 scanner can still use NetScan's own worker concurrency. MCP cancellation and wall

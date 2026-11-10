@@ -107,10 +107,10 @@ def export_ports(session, service, output_dir):
     export_ip_ports(session, service, output_dir)
     export_undiscovered_services(session, output_dir)
 
-    export_domains(session, output_dir)
-    export_domain_controllers(session, output_dir)
-    export_domain_hosts(session, output_dir)
-    export_domain_enabled_users(session, output_dir)
+    # export_domains(session, output_dir)
+    # export_domain_controllers(session, output_dir)
+    # export_domain_hosts(session, output_dir)
+    # export_domain_enabled_users(session, output_dir)
 
     export_http_urls(session, output_dir)
 
@@ -221,8 +221,8 @@ def export_ip_ports(session, service, output_dir):
         source = item['_source']
         s_service = None
 
-        ip_file.write('%s\n' % source['ip'])
-        ip_port_file.write('%s:%d\n' % (source['ip'], source['port']))
+        ip_file.write('%s\n' % source['host'])
+        ip_port_file.write('%s:%d\n' % (source['host'], source['port']))
 
         if 'service' in source:
             s_service = source['service']
@@ -243,8 +243,8 @@ def export_ip_ports(session, service, output_dir):
                         break
 
                 if match:
-                    #print("%s => %s:%d" % (service, source['ip'], source['port']))
-                    output_files[service]['file'].write('%s:%d\n' % (source['ip'], source['port']))
+                    #print("%s => %s:%d" % (service, source['host'], source['port']))
+                    output_files[service]['file'].write('%s:%d\n' % (source['host'], source['port']))
                     output_files[service]['count'] += 1
                     break
         c += 1
@@ -394,7 +394,7 @@ def export_undiscovered_services(session, output_dir):
         source = item['_source']
         s_service = None
 
-        file.write('%s:%d\n' % (source['ip'], source['port']))
+        file.write('%s:%d\n' % (source['host'], source['port']))
         c += 1
 
     file.close()

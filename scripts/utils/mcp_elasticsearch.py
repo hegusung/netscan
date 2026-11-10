@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import base64
 import configparser
+import hashlib
 import os
+import shlex
 import ssl
 import time
 import urllib.error
@@ -148,3 +150,82 @@ def elasticsearch_context(
             ca_certs=ca_certs,
         )
     return context
+
+
+def log_command_invocation(
+    command: list[str] | tuple[str, ...],
+    *,
+    config_path: Path | None = None,
+) -> dict[str, Any]:
+    """Persist a command invocation using NetScan's standard ``tool`` document."""
+    from elasticsearch import Elasticsearch
+
+    from utils.db import es_mapping, redact_command_arguments
+    from utils.mcp_runtime import MCPRuntimeError
+    from utils.utils import normalize_path
+
+    path = config_path or PROJECT_ROOT / "config.cfg"
+    parser = _read_config(path)
+    if not _bool_option(parser, "Elasticsearch", "enabled", False):
+        return {"logged": False, "reason": "elasticsearch_disabled"}
+
+    host = _option(parser, "Elasticsearch", "host", "127.0.0.1")
+    port = _option(parser, "Elasticsearch", "port", "9200")
+    scheme = (
+        "https"
+        if _bool_option(parser, "Elasticsearch", "ssl", False)
+        else "http"
+    )
+    index = _option(parser, "Elasticsearch", "index", "pentest").lower()
+    session = _option(parser, "Global", "session", "Unknown")
+    verify_certificates = _bool_option(
+        parser, "Elasticsearch", "verify_certificates", False
+    )
+    ca_certs = _option(parser, "Elasticsearch", "ca_certs", "")
+    username = _option(parser, "Elasticsearch", "username", "")
+    password = _option(parser, "Elasticsearch", "password", "")
+    options: dict[str, Any] = {
+        "max_retries": 5,
+        "retry_on_timeout": True,
+        "verify_certs": verify_certificates,
+        "ssl_show_warn": verify_certificates,
+    }
+    if ca_certs:
+        options["ca_certs"] = normalize_path(ca_certs)
+    if username:
+        options["basic_auth"] = (username, password)
+
+    client = None
+    try:
+        client = Elasticsearch([f"{scheme}://{host}:{port}"], **options)
+        if not client.ping():
+            raise MCPRuntimeError("Elasticsearch is unreachable")
+        if not client.indices.exists(index=index):
+            client.indices.create(index=index, body=es_mapping, ignore=400)
+
+        timestamp = int(time.time() * 1000)
+        arguments = redact_command_arguments(command)
+        document = {
+            "doc_type": "tool",
+            "tool": "run_command",
+            "cmdline": "netscan run_command " + shlex.join(arguments),
+            "@timestamp": timestamp,
+            "session": session,
+        }
+        document_id = hashlib.sha256(
+            f"ip_{session}_{timestamp}".encode("utf-8")
+        ).hexdigest()
+        client.index(index=index, id=document_id, document=document)
+        return {"logged": True, "index": index, "session": session}
+    except MCPRuntimeError:
+        raise
+    except Exception as exc:
+        raise MCPRuntimeError(
+            f"Unable to log command invocation to Elasticsearch ({type(exc).__name__})"
+        ) from exc
+    finally:
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass

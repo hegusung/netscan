@@ -9,7 +9,7 @@ from utils.output import Output
 from utils.db import DB
 import xml.etree.ElementTree as ET
 
-nmap_bin = "nmap"
+nmap_bin = "proxychains nmap"
 
 def portscan_worker(target, service_scan, actions, timeout):
     try:
@@ -113,7 +113,7 @@ class PortScan:
             xml_dir = tempfile.mkdtemp()
             xml_output = os.path.join(xml_dir, next(tempfile._get_candidate_names()))
 
-            nmap_command = "%s -sV -Pn -sT -T3 -p %d %s -oX %s" % (nmap_bin, self.port, self.hostname, xml_output)
+            nmap_command = "%s -sV -Pn -sT -n -T3 -p %d %s -oX %s" % (nmap_bin, self.port, self.hostname, xml_output)
             if scripts != None:
                 nmap_command += " --script=\"%s\"" % scripts
                 if args != None:
