@@ -7,6 +7,7 @@ from utils.utils import check_ip, normalize_path
 from utils.dispatch import dispatch_targets
 from utils.output import Output
 from lib.adscan.adscan import adscan_worker, ad_modules
+from lib.adscan.kerberos import KerberosServiceTicketCache
 from utils.db import DB
 from utils.config import Config
 from utils.argparse_format import ColoredSelectiveDefaultsHelpFormatter
@@ -28,6 +29,8 @@ def main():
     auth_group.add_argument('--pass', metavar='password', type=str, nargs='?', help='Password', default=None, dest='password')
     auth_group.add_argument('--hash', metavar='ntlm hash', type=str, nargs='?', help='NT or NTLM hash', default=None, dest='hash')
     auth_group.add_argument('-k', metavar='ticket', type=str, nargs='?', help='Kerberos authentication (uses KRB5CCNAME environment variable if not parameter is defined)', default=None, const='', dest='kerberos')
+    auth_group.add_argument('--tgs-cifs', metavar='ccache', type=str, help='Ccache containing a CIFS TGS for the target SMB hostname; pair with --tgs-ldap (both tickets must belong to the same user and realm)')
+    auth_group.add_argument('--tgs-ldap', metavar='ccache', type=str, help='Ccache containing an LDAP TGS for the target LDAP hostname; pair with --tgs-cifs (no TGT is required)')
     auth_group.add_argument('--dc-ip', metavar='DC_IP', type=str, nargs='?', help='Define the DC IP for kerberos only', default=None, dest='dc_ip')
     auth_group.add_argument('--aes-key', metavar='AESKey', type=str, nargs='?', help='AES key used for kerberos authentication, to use with --gettgt', default=None, dest='aes_key')
     
@@ -166,6 +169,58 @@ def main():
             sys.exit()
 
         creds['kerberos'] = True
+
+    if args.tgs_cifs is not None or args.tgs_ldap is not None:
+        if not (args.tgs_cifs and args.tgs_ldap):
+            parser.error('--tgs-cifs and --tgs-ldap must be supplied together')
+        if args.kerberos is not None:
+            parser.error('--tgs-cifs/--tgs-ldap cannot be combined with -k')
+        if args.null or args.guest or any(
+            value is not None
+            for value in (args.username, args.password, args.hash, args.aes_key)
+        ):
+            parser.error('--tgs-cifs/--tgs-ldap cannot be combined with password, hash, AES key, NULL, or guest authentication')
+        if args.python_ldap:
+            parser.error('--tgs-cifs/--tgs-ldap require Impacket LDAP; they cannot be combined with --python-ldap')
+        if args.gettgt or args.gettgs or args.kerberoasting is not None:
+            parser.error('--gettgt, --gettgs, and --kerberoasting require a TGT or long-term credentials')
+        if args.ntds == 'drsuapi':
+            parser.error('--ntds drsuapi requires a TGT or a DRSUAPI service ticket; use --ntds vss with CIFS access')
+        if args.certipy:
+            parser.error('--certipy does not support service-ticket-only authentication')
+
+        cifs_cache_path = normalize_path(args.tgs_cifs)
+        ldap_cache_path = normalize_path(args.tgs_ldap)
+        try:
+            cifs_ticket_cache = KerberosServiceTicketCache(cifs_cache_path, 'cifs')
+            ldap_ticket_cache = KerberosServiceTicketCache(ldap_cache_path, 'ldap')
+        except Exception as exc:
+            parser.error('Unable to load service ticket caches: %s' % exc)
+
+        cifs_identity = (cifs_ticket_cache.username.lower(), cifs_ticket_cache.domain.lower())
+        ldap_identity = (ldap_ticket_cache.username.lower(), ldap_ticket_cache.domain.lower())
+        if cifs_identity != ldap_identity:
+            parser.error('--tgs-cifs and --tgs-ldap must belong to the same user and realm')
+        supplied_username = args.username
+        supplied_domain = args.domain
+        if supplied_username and '\\' in supplied_username:
+            username_domain, supplied_username = supplied_username.split('\\', 1)
+            if supplied_domain and supplied_domain.lower() != username_domain.lower():
+                parser.error('-u domain does not match -d')
+            supplied_domain = supplied_domain or username_domain
+        if supplied_username and supplied_username.lower() != cifs_ticket_cache.username.lower():
+            parser.error('-u does not match the client principal in the service ticket caches')
+        if supplied_domain and supplied_domain.lower() != cifs_ticket_cache.domain.lower():
+            parser.error('-d does not match the client realm in the service ticket caches')
+
+        creds = {
+            'username': cifs_ticket_cache.username,
+            'domain': cifs_ticket_cache.domain,
+            'kerberos': True,
+            'tgs_only': True,
+            'tgs_cifs_cache': cifs_cache_path,
+            'tgs_ldap_cache': ldap_cache_path,
+        }
     if args.dc_ip != None:
         creds['dc_ip'] = args.dc_ip
         

@@ -163,6 +163,7 @@ Important mappings include:
 | Enumerate through WMI | `netscan_smbscan` with `processes`; application enumeration also uses a remote Windows command. |
 | Enumerate NFS | `netscan_rpcscan` with `rpc`, `mounts`, or `list`; `uid`, `gid`, and `recurse` control NFSv3 directory access and traversal. |
 | Collect and analyze AD GPOs | `netscan_adscan` with `gpos=true` parses the GPO files in SYSVOL, including scripts, environment variables, registry settings, mapped drives, shares, scheduled tasks, files, folders, INI entries, shortcuts, local groups, firewall rules and AppLocker rules. Use `search` to inspect referenced scripts and files for secrets. |
+| Authenticate to LDAP and SMB with service tickets only | `netscan_adscan` accepts `tgs_cifs` and `tgs_ldap`, each a ccache path containing a ticket for that target service. Supply both; they must belong to the same user and realm. The target must use a hostname matching each ticket's SPN. A TGT is not needed for LDAP/SMB enumeration or `--ntds vss`; `python_ldap`, `--certipy`, and `--ntds drsuapi` are unsupported with these options. |
 | Collect AD data for BloodHound | `netscan_adscan` with `domains`, `users`, `groups`, `hosts`, `gpos`, and, when required, `cas` and `cert_templates`. SMB `admins`, `loggedin`, and `sessions` add host relationships. |
 | Export BloodHound data | After persisted collection, use `netscan_es_query` with the exact `session` and `export_bloodhound` output directory. |
 

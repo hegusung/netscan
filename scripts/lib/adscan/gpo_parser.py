@@ -5,7 +5,9 @@ from impacket.smbconnection import SessionError
 from impacket.smb3structs import FILE_READ_DATA, FILE_WRITE_DATA
 
 from lib.smbscan.smb import SMBScan
+from lib.adscan.kerberos import KerberosServiceTicketCache
 from lib.search_secret.search_secret import SearchSecret
+from utils.utils import AuthFailure
 
 class GPOParser:
 
@@ -49,6 +51,36 @@ class GPOParser:
         self.resolve_lnk_changes()
 
         self.resolve_registry_pol()
+
+    def authenticate_smb(self, smb, hostname):
+        """Authenticate a secondary SMB connection with the active credential mode."""
+        creds = self.smb.creds or {}
+        if not creds.get('kerberos'):
+            return smb.auth(**creds)
+
+        dc_ip = creds.get('dc_ip')
+        username = creds.get('username', '')
+        domain = creds.get('domain', '')
+        tgs_cache_path = creds.get('tgs_cifs_cache')
+        if tgs_cache_path:
+            ticket_cache = KerberosServiceTicketCache(tgs_cache_path, 'cifs')
+            host_candidates = [hostname]
+            if '.' in hostname:
+                host_candidates.append(hostname.split('.', 1)[0])
+            elif domain:
+                host_candidates.append('%s.%s' % (hostname, domain))
+            tgs, _ = ticket_cache.get_tgs(host_candidates)
+            return smb.kerberos_auth(
+                dc_ip=dc_ip,
+                username=username,
+                domain=domain,
+                tgs=tgs,
+                tgs_cache_path=tgs_cache_path,
+            )
+
+        return smb.kerberos_auth(
+            dc_ip=dc_ip, username=username, domain=domain
+        )
 
     def get_file(self, path):
         share_pattern = re.compile("\\\\\\\\([^\\\\]+)\\\\([^\\\\]+)(\\\\.*)")
@@ -98,7 +130,10 @@ class GPOParser:
                         success = smb.connect()
 
                         if success:
-                            success, _ = smb.auth(**self.smb.creds)
+                            try:
+                                success, _ = self.authenticate_smb(smb, m.group(1))
+                            except (AuthFailure, ValueError):
+                                success = False
 
                             if success:
                                 tid = smb.conn.connectTree(m.group(2))
@@ -161,8 +196,12 @@ class GPOParser:
                 success = smb.connect()
 
                 if success:
-                    success, _ = smb.auth(**self.smb.creds)
+                    try:
+                        success, _ = self.authenticate_smb(smb, m.group(1))
+                    except (AuthFailure, ValueError):
+                        success = False
 
+                if success:
                     for file in smb.conn.listPath(m.group(2), m.group(3)):
                         filename = file.get_longname()
                         size = file.get_filesize()

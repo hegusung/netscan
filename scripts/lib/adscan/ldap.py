@@ -70,7 +70,10 @@ class LDAPScan:
         url = "%s://%s" % (self.protocol, self.hostname)
         return url
 
-    def connect(self, target_domain, domain, username='', password='', ntlm='', doKerberos=False, dc_ip=None):
+    def connect(
+        self, target_domain, domain, username='', password='', ntlm='',
+        doKerberos=False, dc_ip=None, kerberos_tgs=None,
+    ):
 
         # Use LDAP3 to get default naming context and config and schema
         connected = False
@@ -118,7 +121,10 @@ class LDAPScan:
                     self.username = username
                     self.domain = domain
             else:
-                self.conn.kerberosLogin(username, password, domain, lm_hash, nt_hash, None, dc_ip)
+                self.conn.kerberosLogin(
+                    username, password, domain, lm_hash, nt_hash, None, dc_ip,
+                    TGS=kerberos_tgs, useCache=kerberos_tgs is None,
+                )
 
             self.username = username
             self.domain = domain
@@ -128,6 +134,7 @@ class LDAPScan:
             self.nt_hash = nt_hash
             self.do_kerberos = doKerberos
             self.dc_ip = dc_ip
+            self.kerberos_tgs = kerberos_tgs
 
             self.domain_sid = None
 
@@ -169,7 +176,11 @@ class LDAPScan:
                 #self.conn = ldap3.Connection(self.server, user="%s\\%s" % (domain, username), password=password, authentication="NTLM")
                 conn.login(self.username, self.password, self.domain, self.lm_hash, self.nt_hash)
         else:
-            conn.kerberosLogin(self.username, self.password, self.domain, self.lm_hash, self.nt_hash, None, self.dc_ip)
+            conn.kerberosLogin(
+                self.username, self.password, self.domain, self.lm_hash,
+                self.nt_hash, None, self.dc_ip, TGS=self.kerberos_tgs,
+                useCache=self.kerberos_tgs is None,
+            )
 
         return conn
 

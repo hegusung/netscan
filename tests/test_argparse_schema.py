@@ -21,7 +21,7 @@ class ArgparseSchemaTests(unittest.TestCase):
 
     def test_every_argparse_action_is_extracted(self):
         all_specs = {module: self.specs(module) for module in NETSCAN_MODULES}
-        self.assertEqual(sum(len(specs) for specs in all_specs.values()), 554)
+        self.assertEqual(sum(len(specs) for specs in all_specs.values()), 556)
         for specs in all_specs.values():
             destinations = [spec.dest for spec in specs]
             self.assertEqual(len(destinations), len(set(destinations)))
@@ -44,6 +44,8 @@ class ArgparseSchemaTests(unittest.TestCase):
     def test_choices_are_preserved(self):
         ad_specs = {spec.dest: spec for spec in self.specs("adscan")}
         self.assertEqual(ad_specs["ldap_protocol"].choices, ("gc", "ldap", "ldaps"))
+        self.assertEqual(ad_specs["tgs_cifs"].value_type, "str")
+        self.assertEqual(ad_specs["tgs_ldap"].value_type, "str")
 
     def test_typed_values_convert_to_native_argv(self):
         argv = values_to_argv(
