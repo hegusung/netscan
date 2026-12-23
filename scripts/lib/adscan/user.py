@@ -312,7 +312,7 @@ class User:
             attr['msDS-SupportedEncryptionTypes'] = int(str(attr['msDS-SupportedEncryptionTypes']))
 
             if attr['msDS-SupportedEncryptionTypes'] == 0:
-                self.tags.append('KRB-RC4')
+                self.tags.append('KRB-Default')
             if attr['msDS-SupportedEncryptionTypes'] & 1 != 0 or attr['msDS-SupportedEncryptionTypes'] & 2 != 0:
                 self.tags.append('KRB-DES')
             if attr['msDS-SupportedEncryptionTypes'] & 4 != 0:
@@ -322,7 +322,7 @@ class User:
             if attr['msDS-SupportedEncryptionTypes'] & 16 != 0:
                 self.tags.append('KRB-AES256')
         else:
-            self.tags.append('KRB-RC4')
+            self.tags.append('KRB-Default')
 
         # Not returned in the Global Catalog
         if 'adminCount' in attr and int(str(attr['adminCount'])) > 0:

@@ -1,4 +1,5 @@
 import socket
+import os
 import tempfile
 import os.path
 import subprocess
@@ -9,7 +10,18 @@ from utils.output import Output
 from utils.db import DB
 import xml.etree.ElementTree as ET
 
-nmap_bin = "proxychains nmap"
+nmap_bin = "nmap"
+proxychains_nmap_bin = "proxychains nmap"
+
+def is_proxychains() -> bool:
+    try:
+        with open("/proc/self/maps", "r") as f:
+            return any("libproxychains" in line.lower() for line in f)
+    except OSError:
+        return "libproxychains" in os.environ.get("LD_PRELOAD", "").lower()
+
+def is_root() -> bool:
+    return os.geteuid() == 0
 
 def portscan_worker(target, service_scan, actions, timeout):
     try:
@@ -113,7 +125,15 @@ class PortScan:
             xml_dir = tempfile.mkdtemp()
             xml_output = os.path.join(xml_dir, next(tempfile._get_candidate_names()))
 
-            nmap_command = "%s -sV -Pn -sT -n -T3 -p %d %s -oX %s" % (nmap_bin, self.port, self.hostname, xml_output)
+            if is_proxychains():
+                nmap = proxychains_nmap_bin
+                if not is_root():
+                    Output.error({"target": "%s:%d" % (self.hostname, self.port), "message": "Failed to execute nmap thorugh proxychains, it must be run as root to work"})
+                    return
+            else:
+                nmap = nmap_bin
+
+            nmap_command = "%s -sV -Pn -sT -n -T3 -p %d %s -oX %s" % (nmap, self.port, self.hostname, xml_output)
             if scripts != None:
                 nmap_command += " --script=\"%s\"" % scripts
                 if args != None:

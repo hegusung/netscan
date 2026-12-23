@@ -66,8 +66,8 @@ service_nmap_translate = {
 def pprint(output_list):
     init()
 
-    COLUMN_1_LENGTH = 20
-    COLUMN_2_LENGTH = 60
+    COLUMN_1_LENGTH = 30
+    COLUMN_2_LENGTH = 80
     COLUMN_3_LENGTH = 30
 
     print("|" + "-" * (COLUMN_1_LENGTH + COLUMN_2_LENGTH + COLUMN_3_LENGTH + 2) + "|")
@@ -1397,6 +1397,78 @@ def parse_spns(session, output_dir):
             "name": "MSSQL",
             "default_port": 1433,
         },
+        "termsrv": {
+            "name": "RDP",
+            "default_port": 3389,
+        },
+        "wsman": {
+            "name": "WinRM",
+            "default_port": 5985,
+        },
+        "oracle": {
+            "name": "Oracle",
+            "default_port": 1521,
+        },
+        "bicms": {
+            "name": "SAPBusinessObjets",
+            "default_port": None,
+        },
+        "exchangeab": {
+            "name": "ExchangeAddressBook",
+            "default_port": None,
+        },
+        "exchangerfr": {
+            "name": "ExchangeReferalService",
+            "default_port": None,
+        },
+        "exchangemdb": {
+            "name": "ExchangeMailboxDatabase",
+            "default_port": None,
+        },
+        "NPRepository4*": {
+            "name": "QuestChangeAuditor",
+            "default_port": None,
+        },
+        "imap": {
+            "name": "IMAP",
+            "default_port": 143,
+        },
+        "imap4": {
+            "name": "IMAPv4",
+            "default_port": 143,
+        },
+        "pop": {
+            "name": "POP",
+            "default_port": 110,
+        },
+        "pop3": {
+            "name": "POPv3",
+            "default_port": 110,
+        },
+        "smtp": {
+            "name": "SMTP",
+            "default_port": 25,
+        },
+        "smtpsvc": {
+            "name": "SMTP Microsoft",
+            "default_port": 25,
+        },
+        "ckp_pdp": {
+            "name": "CheckPointIdentityAwareness",
+            "default_port": None,
+        },
+        "dfsr-12f9a27c-bf97-4787-9364-d31b6c55eb04": {
+            "name": "DFSReplication",
+            "default_port": None,
+        },
+        "e3514235-4b06-11d1-ab04-00c04fc2dcd2": {
+            "name": "DRSUAPI",
+            "default_port": None,
+        },
+        "e3514235-4b06-11d1-ab04-00c04fc2dcd2-adam": {
+            "name": "ADLDS",
+            "default_port": None,
+        },
     }
 
 
@@ -1404,7 +1476,7 @@ def parse_spns(session, output_dir):
       "query": {
         "bool": {
           "must": [
-            { "match": { "doc_type.keyword":   "domain_host"        }},
+              { "terms": { "doc_type.keyword":   ["domain_host", "domain_user"]        }},
             { "match": { "session.keyword": session }},
           ],
           "filter": [
@@ -1420,9 +1492,15 @@ def parse_spns(session, output_dir):
     for item in res:
         source = item['_source']
 
+        if not 'spns' in source:
+            continue
+        
         for spn in source['spns']:
             spn_type = spn.split('/')[0].lower()
             spn_target = spn.split('/', 1)[1]
+
+            if '(' in spn_type:   # NPRepository4(DEFAULT)
+                spn_type = spn_type.split('(')[0]
 
             if not spn_type in spn_dict:
                 spn_dict[spn_type] = []

@@ -761,11 +761,17 @@ def export_bloodhound_users(session, output_dir, domains, domain_fqdn_to_name, c
         #acl_info = parse_acl(source['sd'], properties['domain'], 'user')
         acl_info = source['aces']
 
-        ace_list = process_aces(session, acl_info['aces'])
+        if 'aces' in acl_info:
+            ace_list = process_aces(session, acl_info['aces'])
+        else:
+            ace_list = []
         spn_targets = [] # TODO Not sure why, but sharphound doesn't seem to set this value
         has_sid_history = sid_history
         is_deleted = False # TODO
-        is_acl_protected = acl_info['is_acl_protected']
+        if 'is_acl_protected' in acl_info:
+            is_acl_protected = acl_info['is_acl_protected']
+        else:
+            is_acl_protected = True # TODO: Correct default value ? 
 
         properties['isaclprotected'] = is_acl_protected
 
@@ -1423,10 +1429,13 @@ def export_bloodhound_gpos(session, domain_name_to_sid, output_dir, output):
     for item in res:
         source = item['_source']
 
+        if 'gpo_name' in source:
+            source['name'] = source['gpo_name']
+
         object_identifier = source['guid'].upper()
         properties = {
             'domain': source['domain'].upper(),
-            'name': "%s@%s" % (source['gpo_name'].upper(), source['domain'].upper()),
+            'name': "%s@%s" % (source['name'].upper(), source['domain'].upper()),
             'distinguishedname': source['dn'].upper(),
             'gpcpath': source['gpcpath'].upper(),
         }
@@ -1739,7 +1748,7 @@ def export_bloodhound_ntauthstores(session, output_dir, domains, containedby_dic
 
         if type(source['certthumbprints']) != list:
             source['certthumbprints'] = [source['certthumbprints']]
-        properties['certthumbprint'] = source['certthumbprints']
+        properties['certthumbprints'] = source['certthumbprints']
 
         if 'created_date' in source:
             properties['whencreated'] = int(source['created_date'] / 1000)
@@ -1838,7 +1847,7 @@ def export_bloodhound_rootcas(session, output_dir, domains, containedby_dict, ou
             'distinguishedname': source['dn'].upper(),
             'domainsid': domain_sid,
             'description': source['description'],
-            'certthumbprint': source['certthumbprints'],
+            'certthumbprints': source['certthumbprints'],
             'certname': source['certname'],
             'certchain': source['certchain'],
             'hasbasicconstrains': source['hasbasicconstraints'],
@@ -1942,7 +1951,7 @@ def export_bloodhound_aiacas(session, output_dir, domains, containedby_dict, out
             'distinguishedname': source['dn'].upper(),
             'domainsid': domain_sid,
             'description': source['description'],
-            'certthumbprint': source['certthumbprints'],
+            'certthumbprints': source['certthumbprints'],
             'certname': source['certname'],
             'certchain': source['certchain'],
             'hasbasicconstrains': source['hasbasicconstraints'],
@@ -2180,7 +2189,7 @@ def export_bloodhound_enrollment_services(session, output_dir, domains, template
             'flags': source['flags'],
             'caname': source['caname'],
             'dnshostname': source['dnshostname'],
-            'certthumbprint': source['certthumbprints'],
+            'certthumbprints': source['certthumbprints'],
             'certname': source['certname'],
             'certchain': source['certchain'],
             'hasbasicconstrains': source['hasbasicconstraints'],
@@ -2257,7 +2266,7 @@ def export_bloodhound_enrollment_services(session, output_dir, domains, template
         else:
             properties['isuserspecifiessanenabledcollected'] = False
             ca_registry_data['IsUserSpecifiesSanEnabled'] = {
-                'Value': [],
+                'Value': False,
                 'Collected': False,
                 'FailureReason': source['isissuerspecifiessamenabled'] if 'isissuerspecifiessamenabled' in source else None,
             }
