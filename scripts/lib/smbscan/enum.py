@@ -22,6 +22,7 @@ class Enum:
         self.__domain = domain
         self.__hash = hash
         self.__port = port
+        self.__smb_connection = conn
         self.__lmhash = ''
         self.__nthash = ''
         self.__aesKey = None
@@ -112,6 +113,8 @@ class Enum:
 
     def enumPasswordPolicy(self):
         rpctransport = transport.SMBTransport(self.__addr, self.__port, r'\samr', self.__username, self.__password, self.__domain, self.__lmhash, self.__nthash, self.__aesKey, doKerberos = self.__doKerberos)
+        if self.__doKerberos and self.__smb_connection is not None:
+            rpctransport.set_smb_connection(self.__smb_connection)
 
         dce = rpctransport.get_dce_rpc()
         dce.connect()

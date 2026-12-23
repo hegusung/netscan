@@ -33,6 +33,9 @@ class TypedMCPToolTests(unittest.TestCase):
             "netscan_scan_result",
             "netscan_scan_output",
             "netscan_scan_artifacts",
+            "netscan_es_search",
+            "netscan_es_aggregate",
+            "netscan_es_schema",
             "run_netscan",
         }
         self.assertEqual(set(tools), expected | general_tools)
@@ -51,6 +54,8 @@ class TypedMCPToolTests(unittest.TestCase):
             set(adscan["ldap_protocol"]["anyOf"][0]["enum"]),
             {"ldap", "ldaps", "gc"},
         )
+        self.assertIn("tgs_cifs", adscan)
+        self.assertIn("tgs_ldap", adscan)
 
         smbscan = tools["netscan_smbscan"].input_schema["properties"]
         module_names = set(smbscan["modules"]["anyOf"][0]["items"]["enum"])

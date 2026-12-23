@@ -3,6 +3,7 @@ import random
 import impacket
 import struct
 import os
+import time
 from binascii import hexlify, unhexlify
 
 from pyasn1.codec.der import decoder, encoder
@@ -21,6 +22,105 @@ from six import b
 
 from utils.utils import open
 from utils.output import Output
+
+
+class KerberosServiceTicketCache:
+    """Load a service-specific TGS from a ccache without requiring a TGT."""
+
+    def __init__(self, ticket_file, service):
+        self.ticket_file = ticket_file
+        self.service = service.lower()
+        self.ccache = CCache.loadFile(ticket_file)
+        if self.ccache is None or self.ccache.principal is None:
+            raise ValueError("Kerberos cache has no client principal")
+
+        self.domain = self.ccache.principal.realm['data'].decode('utf-8')
+        self.username = '/'.join(
+            component['data'].decode('utf-8')
+            if isinstance(component['data'], bytes)
+            else str(component['data'])
+            for component in self.ccache.principal.components
+        )
+        self.client_principal = self.ccache.principal.prettyPrint().decode('utf-8')
+
+        matching_service_tickets = [
+            credential for credential in self.ccache.credentials
+            if credential['server'].prettyPrint().decode('utf-8').split('/', 1)[0].lower()
+            == self.service
+        ]
+        if not matching_service_tickets:
+            raise ValueError(
+                "Kerberos cache does not contain a %s service ticket" % self.service
+            )
+
+    def get_tgs(self, hosts):
+        """Return this cache's TGS for the first matching hostname candidate."""
+        candidates = [
+            item.strip().rstrip('.')
+            for item in hosts
+            if isinstance(item, str) and item.strip()
+        ]
+        now = int(time.time())
+        matched_tgs = False
+        client_mismatch = False
+        for host in dict.fromkeys(candidates):
+            requested_spn = '%s/%s@%s' % (self.service, host, self.domain)
+            matching_credentials = []
+            exact_credential = self.ccache.getCredential(requested_spn, anySPN=False)
+            if exact_credential is not None:
+                matching_credentials.append(exact_credential)
+
+            # A service ticket's realm can differ from the client's realm, and
+            # some caches encode an additional domain component in the SPN.
+            # Match the exact service and host while preserving the original ticket.
+            normalized_host = host.lower().split(':', 1)[0].rstrip('.')
+            for cached_credential in self.ccache.credentials:
+                server_components = cached_credential['server'].components
+                if len(server_components) < 2:
+                    continue
+
+                service = server_components[0]['data']
+                ticket_host = server_components[1]['data']
+                if isinstance(service, bytes):
+                    service = service.decode('utf-8')
+                if isinstance(ticket_host, bytes):
+                    ticket_host = ticket_host.decode('utf-8')
+
+                ticket_host = ticket_host.lower().split(':', 1)[0].rstrip('.')
+                if (
+                    service.lower() == self.service
+                    and ticket_host == normalized_host
+                    and all(cached_credential is not existing for existing in matching_credentials)
+                ):
+                    matching_credentials.append(cached_credential)
+
+            for credential in matching_credentials:
+                matched_tgs = True
+                client_principal = credential['client'].prettyPrint().decode('utf-8')
+                if client_principal.lower() != self.client_principal.lower():
+                    client_mismatch = True
+                    continue
+
+                end_time = int(credential['time']['endtime'])
+                if end_time and end_time <= now:
+                    continue
+
+                return credential.toTGS(), credential['server'].prettyPrint().decode('utf-8')
+
+        if matched_tgs and client_mismatch:
+            raise ValueError("TGS client does not match the cache's default principal")
+        if matched_tgs:
+            raise ValueError("Matching %s TGS in %s has expired" % (self.service, self.ticket_file))
+
+        raise ValueError(
+            "No %s TGS in %s matches any of these SPNs: %s"
+            % (
+                self.service,
+                self.ticket_file,
+                ', '.join('%s/%s@%s' % (self.service, host, self.domain) for host in candidates),
+            )
+        )
+
 
 # Mostly taken from: https://github.com/SecureAuthCorp/impacket/blob/master/examples/GetNPUsers.py
 

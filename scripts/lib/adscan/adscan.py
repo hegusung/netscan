@@ -16,7 +16,7 @@ from impacket.smb3structs import FILE_READ_DATA, FILE_WRITE_DATA
 
 from lib.smbscan.smb import SMBScan
 from .ldap import LDAPScan
-from .kerberos import Kerberos
+from .kerberos import Kerberos, KerberosServiceTicketCache
 from .external import call_certipy
 from .accesscontrol import get_owner
 from .adedit import ADEdit
@@ -44,6 +44,8 @@ ad_modules = ModuleManager('lib/adscan/modules')
 windows_build = re.compile("Windows \\S+ Build (\\d+)")
 
 def adscan_worker(target, actions, creds, ldap_protocol, python_ldap, timeout):
+    creds = dict(creds)
+    tgs_only = creds.get('tgs_only', False)
     # Process creds
     if 'username' in creds and '\\' in creds['username']:
         creds['domain'] = creds['username'].split('\\')[0]
@@ -120,22 +122,26 @@ def adscan_worker(target, actions, creds, ldap_protocol, python_ldap, timeout):
                         Output.minor("The hostname is probably: %s.%s" % (smb_info['hostname'], smb_info['domain']))
                         return
 
+                    if tgs_only:
+                        ticket = creds['tgs_cifs_cache']
+                        domain = creds['domain']
+                        user = creds['username']
+                    else:
+                        ticket = os.environ['KRB5CCNAME']
 
-                    ticket = os.environ['KRB5CCNAME']
+                        from impacket.krb5.ccache import CCache
+                        ccache = CCache.loadFile(ticket)
+                        domain = ccache.principal.realm['data'].decode('utf-8')
+                        principal = 'cifs/%s@%s' % (smb_info['hostname'].upper(), domain.upper())
+                        ticket_creds = ccache.getCredential(principal)
+                        user = ''
+                        if ticket_creds is not None:
+                            user = ticket_creds['client'].prettyPrint().split(b'@')[0].decode('utf-8')
+                        elif len(ccache.principal.components) > 0:
+                            user = ccache.principal.components[0]['data'].decode('utf-8')
 
-                    from impacket.krb5.ccache import CCache
-                    ccache = CCache.loadFile(ticket)
-                    domain = ccache.principal.realm['data'].decode('utf-8')
-                    principal = 'cifs/%s@%s' % (smb_info['hostname'].upper(), domain.upper())
-                    ticket_creds = ccache.getCredential(principal)
-                    user = ''
-                    if ticket_creds is not None:
-                        user = ticket_creds['client'].prettyPrint().split(b'@')[0].decode('utf-8')
-                    elif len(ccache.principal.components) > 0:
-                        user = ccache.principal.components[0]['data'].decode('utf-8')
-
-                    creds['username'] = user
-                    creds['domain'] = domain
+                        creds['username'] = user
+                        creds['domain'] = domain
 
                 creds_smb = copy.copy(creds)
 
@@ -149,14 +155,34 @@ def adscan_worker(target, actions, creds, ldap_protocol, python_ldap, timeout):
                 if 'kerberos' in creds:
                     try:
                         dc_ip = creds['dc_ip'] if 'dc_ip' in creds else None
-
-                        success, is_admin = smbscan.kerberos_auth(dc_ip=dc_ip)
+                        if tgs_only:
+                            tgs_cache = KerberosServiceTicketCache(creds['tgs_cifs_cache'], 'cifs')
+                            host_candidates = [
+                                smbscan.conn.getRemoteName(),
+                                target['hostname'],
+                                smb_info.get('hostname'),
+                                '%s.%s' % (smb_info.get('hostname', ''), smb_info.get('domain', '')),
+                            ]
+                            cifs_tgs, _ = tgs_cache.get_tgs(host_candidates)
+                            success, is_admin = smbscan.kerberos_auth(
+                                dc_ip=dc_ip,
+                                username=creds['username'],
+                                domain=creds['domain'],
+                                tgs=cifs_tgs,
+                                tgs_cache_path=creds['tgs_cifs_cache'],
+                            )
+                        else:
+                            success, is_admin = smbscan.kerberos_auth(
+                                dc_ip=dc_ip,
+                                username=creds.get('username', ''),
+                                domain=creds.get('domain', ''),
+                            )
 
                         Output.success({'target': smbscan.url(), 'message': 'Successful authentication from kerberos ticket %s (%s\\%s)' % (ticket, creds['domain'], creds['username'])})
 
  
-                    except AuthFailure as e:
-                        Output.minor({'target': smbscan.url(), 'message': 'Authentication failure with kerberos ticket %s (%s\\%s)' % (ticket, creds['domain'], creds['username'])})
+                    except (AuthFailure, ValueError) as e:
+                        Output.minor({'target': smbscan.url(), 'message': 'Authentication failure with kerberos ticket %s (%s\\%s): %s' % (ticket, creds['domain'], creds['username'], e)})
 
                 elif 'password' in creds_smb:
                     try:
@@ -232,7 +258,19 @@ def adscan_worker(target, actions, creds, ldap_protocol, python_ldap, timeout):
                 success = False
                 try:
                     ldapscan = LDAPScan(target['hostname'], timeout, protocol=ldap_protocol, python_ldap=python_ldap)
-                    success, ldap_info = ldapscan.connect(target_domain, domain, username, password, ntlm, doKerberos, dc_ip)
+                    ldap_tgs = None
+                    if tgs_only:
+                        ldap_ticket_cache = KerberosServiceTicketCache(creds['tgs_ldap_cache'], 'ldap')
+                        ldap_hosts = [target['hostname']]
+                        if '.' in target['hostname']:
+                            ldap_hosts.append(target['hostname'].split('.', 1)[0])
+                        elif domain:
+                            ldap_hosts.append('%s.%s' % (target['hostname'], domain))
+                        ldap_tgs, _ = ldap_ticket_cache.get_tgs(ldap_hosts)
+                    success, ldap_info = ldapscan.connect(
+                        target_domain, domain, username, password, ntlm,
+                        doKerberos, dc_ip, kerberos_tgs=ldap_tgs,
+                    )
 
                     if success:
                         break
@@ -240,6 +278,8 @@ def adscan_worker(target, actions, creds, ldap_protocol, python_ldap, timeout):
                     Output.minor({'target': ldapscan.url(), 'message': 'Failed to authenticate via %s' % ldap_protocol})
                 except OpenSSL.SSL.SysCallError as e:
                     pass
+                except ValueError as e:
+                    Output.minor({'target': ldapscan.url(), 'message': str(e)})
             else:
                 Output.minor({'target': "ldap://%s" % target['hostname'], 'message': 'LDAP: Unable to connect to LDAP'})
 

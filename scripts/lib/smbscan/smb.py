@@ -150,7 +150,9 @@ class SMBScan:
 
         return success, self.is_admin
 
-    def kerberos_auth(self, dc_ip=None):
+    def kerberos_auth(
+        self, dc_ip=None, username='', domain='', tgs=None, tgs_cache_path=None,
+    ):
         if not self.conn:
             Output.write({'target': self.url(), 'message': 'enum_host_info(): please connect first'})
 
@@ -159,16 +161,24 @@ class SMBScan:
         success = False
         self.is_admin = False
 
-        domain = ''
-        username = ''
-
         try:
-            self.conn.kerberosLogin(username, '', domain, '', '', None, dc_ip)
+            self.conn.kerberosLogin(
+                username, '', domain, '', '', None, dc_ip, TGS=tgs,
+                useCache=tgs is None,
+            )
             success = True
 
             self.creds = {'kerberos': True, 'dc_ip': dc_ip}
+            if username:
+                self.creds['username'] = username
+            if domain:
+                self.creds['domain'] = domain
+            if tgs_cache_path:
+                self.creds['tgs_cifs_cache'] = tgs_cache_path
 
-            self.is_admin = self.check_if_admin(kerberos=True, dc_ip=dc_ip)
+            self.is_admin = self.check_if_admin(
+                kerberos=True, dc_ip=dc_ip, smb_connection=self.conn
+            )
         except impacket.krb5.kerberosv5.KerberosError as e:
             success = False
             if "KDC_ERR_PREAUTH_FAILED" in str(e):
@@ -265,7 +275,10 @@ class SMBScan:
             self.remote_ops = None
             self.bootkey = None
 
-    def check_if_admin(self, domain='', username='', password='', hash=None, kerberos=False, dc_ip=None):
+    def check_if_admin(
+        self, domain='', username='', password='', hash=None, kerberos=False,
+        dc_ip=None, smb_connection=None,
+    ):
         admin_privs = False
 
         stringBinding = r'ncacn_np:{}[\pipe\svcctl]'.format(self.hostname)
@@ -273,6 +286,8 @@ class SMBScan:
         rpctransport = transport.DCERPCTransportFactory(stringBinding)
         rpctransport.setRemoteHost(self.hostname)
         rpctransport.set_dport(self.port)
+        if smb_connection is not None:
+            rpctransport.set_smb_connection(smb_connection)
 
         lmhash = ''
         nthash = ''
