@@ -666,6 +666,7 @@ def export_local_hashes(session, output_dir):
 def export_bloodhound(session, output_dir):
     global output
     output = []
+    skipped_records = []
 
     #output.append((format, hashfile_filename, count,  "hashes written"))
 
@@ -687,7 +688,15 @@ def export_bloodhound(session, output_dir):
 
     domain_controlers, output = export_bloodhound_computers(session, output_dir, user_info, user_sid, group_sid, containedby_dict, output)
 
-    output = export_bloodhound_groups(session, output_dir, domains, domain_controlers, containedby_dict, output)
+    output = export_bloodhound_groups(
+        session,
+        output_dir,
+        domains,
+        domain_controlers,
+        containedby_dict,
+        output,
+        skipped_records,
+    )
 
     # ADCS
 
@@ -697,6 +706,7 @@ def export_bloodhound(session, output_dir):
     output, templates = export_bloodhound_certificate_templates(session, output_dir, domains, containedby_dict, output)
     output = export_bloodhound_enrollment_services(session, output_dir, domains, templates, containedby_dict, output)
 
+    output = write_skipped_records(session, output_dir, skipped_records, output)
 
     pprint(output)
 

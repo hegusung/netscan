@@ -68,6 +68,8 @@ def get_affected_computers(session, dn, domain_sid):
           "must": [
             {
               "match": {"session.keyword": session},
+            },
+            {
               "match": {"doc_type.keyword": 'domain_host'}
             },
             {
@@ -117,13 +119,19 @@ sid_type_dict = {
     'S-1-5-4': 'Group', # interactive user
     'S-1-5-17': 'User', # default IIS user
 }
+sid_type_cache = {}
 
 def process_aces(session, aces):
 
     for ace in aces:
         sid = "S-1-" + ace['PrincipalSID'].split("S-1-")[-1]
 
-        if not sid in sid_type_dict:
+        cache_key = (session, sid)
+        if sid in sid_type_dict:
+            object_type = sid_type_dict[sid]
+        elif cache_key in sid_type_cache:
+            object_type = sid_type_cache[cache_key]
+        else:
             query = {
               "query": {
                 "bool": {
@@ -144,10 +152,7 @@ def process_aces(session, aces):
                 source = res[0]['_source']
                 object_type = doc_type_dict[source['doc_type']]
 
-            sid_type_dict[sid] = object_type
-
-        else:
-            object_type = sid_type_dict[sid]
+            sid_type_cache[cache_key] = object_type
 
         ace["PrincipalType"] = object_type
 
@@ -163,11 +168,12 @@ def resolve_sid_from_dn(session, domain, members):
     to_process = []
     to_process_sid = {}
     for dn in members:
+        cache_key = (session, dn)
         if not dn.startswith('CN=S-1-'):
-            if not dn in dn_dict:
+            if cache_key not in dn_dict:
                 to_process.append(dn)
             else:
-                output.append(dn_dict[dn])
+                output.append(dn_dict[cache_key])
         else:
             sid = dn[3:].split(',')[0]
             if sid in sid_type_dict:
@@ -175,12 +181,17 @@ def resolve_sid_from_dn(session, domain, members):
                     'ObjectIdentifier': '%s-%s' % (domain, sid),
                     'ObjectType': sid_type_dict[sid],
                 })
+            elif (session, sid) in sid_type_cache:
+                output.append({
+                    'ObjectIdentifier': '%s-%s' % (domain, sid),
+                    'ObjectType': sid_type_cache[(session, sid)],
+                })
             else:
                 # Foreign security principals
-                if not dn in dn_dict:
+                if cache_key not in dn_dict:
                     to_process_sid[sid] = dn
                 else:
-                    output.append(dn_dict[dn])
+                    output.append(dn_dict[cache_key])
 
     if len(to_process) != 0:
         query = {
@@ -204,9 +215,10 @@ def resolve_sid_from_dn(session, domain, members):
             object_type = doc_type_dict[source['doc_type']]
             sid = source['sid']
 
-            dn_dict[source['dn']] = {"ObjectIdentifier": sid, "ObjectType": object_type}
+            cache_key = (session, source['dn'])
+            dn_dict[cache_key] = {"ObjectIdentifier": sid, "ObjectType": object_type}
 
-            output.append(dn_dict[source['dn']])
+            output.append(dn_dict[cache_key])
 
             to_process.remove(source['dn'])
 
@@ -214,9 +226,10 @@ def resolve_sid_from_dn(session, domain, members):
             sid = dn
             object_type = "Base"
 
-            dn_dict[dn] = {"ObjectIdentifier": sid, "ObjectType": object_type}
+            cache_key = (session, dn)
+            dn_dict[cache_key] = {"ObjectIdentifier": sid, "ObjectType": object_type}
 
-            output.append(dn_dict[dn])
+            output.append(dn_dict[cache_key])
 
     if len(to_process_sid) != 0:
         sid_list = list(to_process_sid.keys())
@@ -242,9 +255,10 @@ def resolve_sid_from_dn(session, domain, members):
             object_type = doc_type_dict[source['doc_type']]
             sid = source['sid']
 
-            dn_dict[to_process_sid[sid]] = {"ObjectIdentifier": sid, "ObjectType": object_type}
+            cache_key = (session, to_process_sid[sid])
+            dn_dict[cache_key] = {"ObjectIdentifier": sid, "ObjectType": object_type}
 
-            output.append(dn_dict[to_process_sid[sid]])
+            output.append(dn_dict[cache_key])
 
             del to_process_sid[sid]
 
@@ -312,10 +326,11 @@ def resolve_sid(session, sid_list):
 
     to_process = []
     for sid in sid_list:
-        if not sid in sid_dict:
+        cache_key = (session, sid)
+        if cache_key not in sid_dict:
             to_process.append(sid)
         else:
-            output.append(sid_dict[sid])
+            output.append(sid_dict[cache_key])
 
     if len(to_process) != 0:
         query = {
@@ -339,18 +354,20 @@ def resolve_sid(session, sid_list):
             object_type = doc_type_dict[source['doc_type']]
             sid = source['sid']
 
-            sid_dict[sid] = {"ObjectIdentifier": sid, "ObjectType": object_type}
+            cache_key = (session, sid)
+            sid_dict[cache_key] = {"ObjectIdentifier": sid, "ObjectType": object_type}
 
-            output.append(sid_dict[source['sid']])
+            output.append(sid_dict[cache_key])
 
             to_process.remove(source['sid'])
 
         for sid in to_process:
             object_type = "Base"
 
-            sid_dict[sid] = {"ObjectIdentifier": sid, "ObjectType": object_type}
+            cache_key = (session, sid)
+            sid_dict[cache_key] = {"ObjectIdentifier": sid, "ObjectType": object_type}
 
-            output.append(sid_dict[sid])
+            output.append(sid_dict[cache_key])
 
     return output
 

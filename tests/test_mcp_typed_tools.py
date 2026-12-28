@@ -37,6 +37,7 @@ class TypedMCPToolTests(unittest.TestCase):
             "netscan_es_aggregate",
             "netscan_es_schema",
             "run_netscan",
+            "run_command",
         }
         self.assertEqual(set(tools), expected | general_tools)
 

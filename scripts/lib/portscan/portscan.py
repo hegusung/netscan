@@ -3,15 +3,14 @@ import os
 import tempfile
 import os.path
 import subprocess
+import shutil
 import traceback
-from time import sleep
 from operator import itemgetter
 from utils.output import Output
 from utils.db import DB
 import xml.etree.ElementTree as ET
 
 nmap_bin = "nmap"
-proxychains_nmap_bin = "proxychains nmap"
 
 def is_proxychains() -> bool:
     try:
@@ -19,9 +18,6 @@ def is_proxychains() -> bool:
             return any("libproxychains" in line.lower() for line in f)
     except OSError:
         return "libproxychains" in os.environ.get("LD_PRELOAD", "").lower()
-
-def is_root() -> bool:
-    return os.geteuid() == 0
 
 def portscan_worker(target, service_scan, actions, timeout):
     try:
@@ -51,24 +47,26 @@ def portscan_worker(target, service_scan, actions, timeout):
                         DB.insert_port(data)
                     elif t == 'script':
                         message = "Script: %s\n%s" % (output['script']['name'], output['script']['output'])
-                        Output.write({'target': '%s:%d' % (output['ip'], output['port']), 'message': message})
+                        Output.write({'target': '%s:%d' % (target['hostname'], output['port']), 'message': message})
                         script_info = {
-                            'host': output['ip'],
+                            'host': target['hostname'],
+                            'ip': output['ip'],
                             'port': output['port'],
                             'nmap_service': output['service'],
-                            'url': '%s:%d' % (output['ip'], output['port']),
+                            'url': '%s:%d' % (target['hostname'], output['port']),
                             'name': output['script']['name'],
                             'output': output['script']['output'],
                         }
                         DB.insert_script(script_info)
                     elif t == 'vuln':
                         message = "Vulnerability: %s\n%s" % (output['vuln']['name'], output['vuln']['description'])
-                        Output.write({'target': '%s:%d' % (output['ip'], output['port']), 'message': message})
+                        Output.write({'target': '%s:%d' % (target['hostname'], output['port']), 'message': message})
                         vuln_info = {
-                            'host': output['ip'],
+                            'host': target['hostname'],
+                            'ip': output['ip'],
                             'port': output['port'],
                             'service': output['service'],
-                            'url': '%s:%d' % (output['ip'], output['port']),
+                            'url': '%s:%d' % (target['hostname'], output['port']),
                             'name': output['vuln']['name'],
                             'description': output['vuln']['description'],
                         }
@@ -94,67 +92,102 @@ class PortScan:
         self.timeout = timeout
 
     def check_open(self):
+        try:
+            addresses = socket.getaddrinfo(
+                self.hostname,
+                self.port,
+                type=socket.SOCK_STREAM,
+            )
+        except OSError:
+            return False
 
-        retry = 0
-        while True:
-            result = 11
+        for family, socktype, proto, _, sockaddr in addresses:
+            sock = None
             try:
-                sock = socket.socket (socket.AF_INET, socket.SOCK_STREAM)
-                #sock = socks.socksocket()
-                #sock.set_proxy(socks.SOCKS5, "127.0.0.1", 1337)
+                sock = socket.socket(family, socktype, proto)
                 sock.settimeout(self.timeout)
-
-                result = sock.connect_ex((self.hostname, self.port))
-                #print("%s:%s => %s" % (self.hostname, self.port, result))
-
-                sock.close()
+                if sock.connect_ex(sockaddr) == 0:
+                    return True
             except OSError:
                 pass
+            finally:
+                if sock is not None:
+                    sock.close()
 
-            # Error 11: ressource temporaly unavailable
-            if result == 0:
-                return True
-            elif result == 11:
-                return False
-            else:
-                return False
+        return False
 
     def service_check(self, scripts=None, args=None):
-
+        xml_dir = None
+        xml_output = None
         try:
             xml_dir = tempfile.mkdtemp()
             xml_output = os.path.join(xml_dir, next(tempfile._get_candidate_names()))
 
+            nmap_command = [
+                shutil.which(nmap_bin) or nmap_bin,
+                "-sV",
+                "-Pn",
+                "-sT",
+                "-n",
+                "--resolve-all",
+                "-T3",
+                "-p",
+                str(self.port),
+                self.hostname,
+                "-oX",
+                xml_output,
+            ]
             if is_proxychains():
-                nmap = proxychains_nmap_bin
-                if not is_root():
-                    Output.error({"target": "%s:%d" % (self.hostname, self.port), "message": "Failed to execute nmap thorugh proxychains, it must be run as root to work"})
-                    return
-            else:
-                nmap = nmap_bin
+                nmap_command.insert(5, "--system-dns")
 
-            nmap_command = "%s -sV -Pn -sT -n -T3 -p %d %s -oX %s" % (nmap, self.port, self.hostname, xml_output)
-            if scripts != None:
-                nmap_command += " --script=\"%s\"" % scripts
-                if args != None:
-                    nmap_command += " --script-args=\"%s\"" % args
+            if scripts is not None:
+                nmap_command.extend(["--script", scripts])
+                if args is not None:
+                    nmap_command.extend(["--script-args", args])
 
-            proc = subprocess.Popen(nmap_command, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            proc.communicate()
+            proc = subprocess.Popen(
+                nmap_command,
+                shell=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+            )
+            _, stderr = proc.communicate()
+            if proc.returncode != 0:
+                detail = stderr.decode("utf-8", errors="replace").strip()
+                message = "Nmap exited with status %d" % proc.returncode
+                if detail:
+                    message += ": %s" % detail
+                Output.error({
+                    "target": "%s:%d" % (self.hostname, self.port),
+                    "message": message,
+                })
+                return
+
+            if not os.path.isfile(xml_output):
+                Output.error({
+                    "target": "%s:%d" % (self.hostname, self.port),
+                    "message": "Nmap did not produce XML output",
+                })
+                return
+
             for output in self._parse_nmap_xml(xml_output):
                 yield output
         except Exception as e:
-            print("%s: %s\n%s" % (type(e), e, traceback.format_exc()))
-
-        try:
-            os.remove(xml_output)
-        except FileNotFoundError:
-            pass
-
-        try:
-            os.rmdir(xml_dir)
-        except FileNotFoundError:
-            pass
+            Output.error({
+                "target": "%s:%d" % (self.hostname, self.port),
+                "message": "Failed to parse nmap XML output: %s" % e,
+            })
+        finally:
+            if xml_output is not None:
+                try:
+                    os.remove(xml_output)
+                except FileNotFoundError:
+                    pass
+            if xml_dir is not None:
+                try:
+                    os.rmdir(xml_dir)
+                except FileNotFoundError:
+                    pass
 
     def _parse_nmap_xml(self, xml_output):
         try:

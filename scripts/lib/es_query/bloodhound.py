@@ -12,6 +12,19 @@ from impacket.ldap.ldaptypes import SR_SECURITY_DESCRIPTOR
 
 BLOODHOUND_VERSION = 6
 
+
+def write_skipped_records(session, output_dir, skipped_records, output):
+    if not skipped_records:
+        return output
+
+    filename = os.path.join(output_dir, '%s_bloodhound_skipped.json' % session)
+    with open(filename, 'w') as file:
+        json.dump({'session': session, 'skipped': skipped_records}, file)
+
+    output.append(("Skipped", filename, len(skipped_records), "Records skipped"))
+    return output
+
+
 def export_bloodhound_domains(session, links_dict, links_effect, output_dir, user_info, user_sid, group_sid, output):
 
     query = {
@@ -885,7 +898,10 @@ def get_group_sid(session):
     return group_sid
 
 
-def export_bloodhound_groups(session, output_dir, domains, domain_controlers, containedby_dict, output):
+def export_bloodhound_groups(session, output_dir, domains, domain_controlers, containedby_dict, output, skipped_records=None):
+    owns_skipped_records = skipped_records is None
+    if skipped_records is None:
+        skipped_records = []
 
     query = {
       "query": {
@@ -927,13 +943,22 @@ def export_bloodhound_groups(session, output_dir, domains, domain_controlers, co
 
         # Properties
         object_identifier = source['sid']
+        domain_sid = None
         if len(source['sid'].split('S-')[-1]) < 30:
-            # Is not a complete demain SID
+            # Is not a complete domain SID.
             object_identifier = "%s-%s" % (source['domain'].upper(), object_identifier)
             for domain_info in domains:
                 if domain_info['name'].upper() == source['domain'].upper():
                     domain_sid = domain_info['sid']
                     break
+            if domain_sid is None:
+                skipped_records.append({
+                    'export': 'groups',
+                    'record_id': item.get('_id') or source.get('sid') or source.get('dn') or '<unknown>',
+                    'reason': 'domain SID could not be resolved',
+                })
+                pg.update(1)
+                continue
         else:
             domain_sid = '-'.join(source['sid'].split('-')[:-1])
 
@@ -1074,6 +1099,9 @@ def export_bloodhound_groups(session, output_dir, domains, domain_controlers, co
     file.write(json.dumps({'data': data, 'meta': meta}))
 
     file.close()
+
+    if owns_skipped_records:
+        output = write_skipped_records(session, output_dir, skipped_records, output)
 
     return output
 

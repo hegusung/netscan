@@ -383,7 +383,9 @@ command and put the root launcher in its arguments:
 
 Proxychains limitations still apply: raw sockets, ICMP, UDP, statically linked
 programs, and some subprocesses may bypass or be incompatible with it. SOCKS-aware
-scanner options should be preferred where a module provides them.
+scanner options should be preferred where a module provides them. Portscan service
+detection uses Nmap's system resolver and scans all resolved addresses when
+proxychains is active; proxychains must have proxy-DNS enabled for hostname targets.
 
 ## Streamable HTTP
 
