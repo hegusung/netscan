@@ -18,6 +18,7 @@ class GPOParser:
         self.gpcpath = gpcpath
 
         self.gpo_changes = []
+        self.parse_errors = []
         self.gpo_effect = {
             "Memberof": [],
             "Members": [],
@@ -30,6 +31,21 @@ class GPOParser:
             "R": "replace",
             "D": "delete",
         }
+
+    def parse_xml(self, file_data, path):
+        try:
+            if isinstance(file_data, bytes):
+                try:
+                    file_data = file_data.decode("utf-8")
+                except UnicodeDecodeError:
+                    file_data = file_data.decode("utf-16")
+            return ET.fromstring(file_data)
+        except (UnicodeDecodeError, ET.ParseError) as exc:
+            self.parse_errors.append({
+                "path": path,
+                "error": str(exc),
+            })
+            return None
 
     def parse_gpo_files(self, search=None):
 
@@ -268,9 +284,9 @@ class GPOParser:
                 except UnicodeDecodeError as e:
                     file_data = file_data.decode('utf-16')
 
-                root = ET.fromstring(file_data)
+                root = self.parse_xml(file_data, "%s\\Preferences\\Registry\\Registry.xml" % path)
 
-                if root.tag == "RegistrySettings":
+                if root is not None and root.tag == "RegistrySettings":
                     for item in root:
                         if item.tag != "Registry":
                             continue
@@ -279,7 +295,9 @@ class GPOParser:
                             if prop.tag != "Properties":
                                 continue
 
-                            action = self.action_dict[prop.attrib['action']]
+                            action = self.action_dict.get(prop.attrib.get('action'))
+                            if action is None:
+                                continue
                             hive = prop.attrib['hive'] if 'hive' in prop.attrib else None
                             key = prop.attrib['key'] if 'key' in prop.attrib else None
                             name = prop.attrib['name'] if 'name' in prop.attrib else None
@@ -303,9 +321,9 @@ class GPOParser:
                 except UnicodeDecodeError as e:
                     file_data = file_data.decode('utf-16')
 
-                root = ET.fromstring(file_data)
+                root = self.parse_xml(file_data, "%s\\Preferences\\Files\\Files.xml" % path)
 
-                if root.tag == "Files":
+                if root is not None and root.tag == "Files":
                     for item in root:
                         if item.tag != "File":
                             continue
@@ -314,7 +332,9 @@ class GPOParser:
                             if prop.tag != "Properties":
                                 continue
 
-                            action = self.action_dict[prop.attrib['action']]
+                            action = self.action_dict.get(prop.attrib.get('action'))
+                            if action is None:
+                                continue
                             srcfile = prop.attrib['fromPath'] if 'fromPath' in prop.attrib else None
                             dstfile = prop.attrib['targetPath'] if 'targetPath' in prop.attrib else None
 
@@ -351,9 +371,9 @@ class GPOParser:
                 except UnicodeDecodeError as e:
                     file_data = file_data.decode('utf-16')
 
-                root = ET.fromstring(file_data)
+                root = self.parse_xml(file_data, "%s\\Preferences\\Folders\\Folders.xml" % path)
 
-                if root.tag == "Folders":
+                if root is not None and root.tag == "Folders":
                     for item in root:
                         if item.tag != "Folder":
                             continue
@@ -362,7 +382,9 @@ class GPOParser:
                             if prop.tag != "Properties":
                                 continue
 
-                            action = self.action_dict[prop.attrib['action']]
+                            action = self.action_dict.get(prop.attrib.get('action'))
+                            if action is None:
+                                continue
                             folder = prop.attrib['path'] if 'path' in prop.attrib else None
 
                             self.gpo_changes.append({
@@ -381,9 +403,9 @@ class GPOParser:
                 except UnicodeDecodeError as e:
                     file_data = file_data.decode('utf-16')
 
-                root = ET.fromstring(file_data)
+                root = self.parse_xml(file_data, "%s\\Preferences\\IniFiles\\IniFiles.xml" % path)
 
-                if root.tag == "IniFiles":
+                if root is not None and root.tag == "IniFiles":
                     for item in root:
                         if item.tag != "Ini":
                             continue
@@ -392,7 +414,9 @@ class GPOParser:
                             if prop.tag != "Properties":
                                 continue
 
-                            action = self.action_dict[prop.attrib['action']]
+                            action = self.action_dict.get(prop.attrib.get('action'))
+                            if action is None:
+                                continue
                             inifile = prop.attrib['path'] if 'path' in prop.attrib else None
                             section = prop.attrib['section'] if 'section' in prop.attrib else None
                             key = prop.attrib['property'] if 'property' in prop.attrib else None
@@ -417,9 +441,9 @@ class GPOParser:
                 except UnicodeDecodeError as e:
                     file_data = file_data.decode('utf-16')
 
-                root = ET.fromstring(file_data)
+                root = self.parse_xml(file_data, "%s\\Preferences\\Shortcuts\\Shortcuts.xml" % path)
 
-                if root.tag == "Shortcuts":
+                if root is not None and root.tag == "Shortcuts":
                     for item in root:
                         if item.tag != "Shortcut":
                             continue
@@ -428,7 +452,9 @@ class GPOParser:
                             if prop.tag != "Properties":
                                 continue
 
-                            action = self.action_dict[prop.attrib['action']]
+                            action = self.action_dict.get(prop.attrib.get('action'))
+                            if action is None:
+                                continue
                             lnkfile = prop.attrib['shortcutPath'] if 'shortcutPath' in prop.attrib else None
                             target = prop.attrib['targetPath'] if 'targetPath' in prop.attrib else None
                             arguments = prop.attrib['arguments'] if 'arguments' in prop.attrib else None
@@ -454,9 +480,9 @@ class GPOParser:
                 except UnicodeDecodeError as e:
                     file_data = file_data.decode('utf-16')
 
-                root = ET.fromstring(file_data)
+                root = self.parse_xml(file_data, "%s\\Preferences\\EnvironmentVariables\\EnvironmentVariables.xml" % path)
 
-                if root.tag == "EnvironmentVariables":
+                if root is not None and root.tag == "EnvironmentVariables":
                     for item in root:
                         if item.tag != "EnvironmentVariable":
                             continue
@@ -465,7 +491,9 @@ class GPOParser:
                             if prop.tag != "Properties":
                                 continue
 
-                            action = self.action_dict[prop.attrib['action']]
+                            action = self.action_dict.get(prop.attrib.get('action'))
+                            if action is None:
+                                continue
                             name = prop.attrib['name'] if 'name' in prop.attrib else None
                             value = prop.attrib['value'] if 'value' in prop.attrib else None
 
@@ -485,9 +513,9 @@ class GPOParser:
             except UnicodeDecodeError as e:
                 file_data = file_data.decode('utf-16')
 
-            root = ET.fromstring(file_data)
+            root = self.parse_xml(file_data, "User\\Preferences\\Drives\\Drives.xml")
 
-            if root.tag == "Drives":
+            if root is not None and root.tag == "Drives":
                 for item in root:
                     if item.tag != "Drive":
                         continue
@@ -496,7 +524,9 @@ class GPOParser:
                         if prop.tag != "Properties":
                             continue
 
-                        action = self.action_dict[prop.attrib['action']]
+                        action = self.action_dict.get(prop.attrib.get('action'))
+                        if action is None:
+                            continue
                         drive = prop.attrib['letter'] if 'letter' in prop.attrib else None
                         label = prop.attrib['label'] if 'label' in prop.attrib else None
                         path = prop.attrib['path'] if 'path' in prop.attrib else None
@@ -518,9 +548,9 @@ class GPOParser:
             except UnicodeDecodeError as e:
                 file_data = file_data.decode('utf-16')
 
-            root = ET.fromstring(file_data)
+            root = self.parse_xml(file_data, "Machine\\Preferences\\NetworkShares\\NetworkShares.xml")
 
-            if root.tag == "NetworkShareSettings":
+            if root is not None and root.tag == "NetworkShareSettings":
                 for item in root:
                     if item.tag != "NetShare":
                         continue
@@ -529,7 +559,9 @@ class GPOParser:
                         if prop.tag != "Properties":
                             continue
 
-                        action = self.action_dict[prop.attrib['action']]
+                        action = self.action_dict.get(prop.attrib.get('action'))
+                        if action is None:
+                            continue
                         name = prop.attrib['name'] if 'name' in prop.attrib else None
                         path = prop.attrib['path'] if 'path' in prop.attrib else None
                         comment = prop.attrib['comment'] if 'comment' in prop.attrib else None
@@ -553,9 +585,9 @@ class GPOParser:
                 except UnicodeDecodeError as e:
                     file_data = file_data.decode('utf-16')
 
-                root = ET.fromstring(file_data)
+                root = self.parse_xml(file_data, "%s\\Preferences\\ScheduledTasks\\ScheduledTasks.xml" % path)
 
-                if root.tag == "ScheduledTasks":
+                if root is not None and root.tag == "ScheduledTasks":
                     for item in root:
                         if item.tag != "Task":
                             continue
@@ -564,7 +596,9 @@ class GPOParser:
                             if prop.tag != "Properties":
                                 continue
 
-                            action = self.action_dict[prop.attrib['action']]
+                            action = self.action_dict.get(prop.attrib.get('action'))
+                            if action is None:
+                                continue
                             name = prop.attrib['name'] if 'name' in prop.attrib else None
                             app = prop.attrib['appName'] if 'appName' in prop.attrib else None
                             if 'args' in prop.attrib and len(prop.attrib['args']) != 0:
@@ -678,9 +712,9 @@ class GPOParser:
             file_data = file_data.decode()
             #print("================\n%s\n================" % file_data)
 
-            root = ET.fromstring(file_data)
+            root = self.parse_xml(file_data, "MACHINE\\Preferences\\Groups\\Groups.xml")
 
-            if root.tag == "Groups":
+            if root is not None and root.tag == "Groups":
                 for group in root:
                     if group.tag != "Group":
                         continue
@@ -813,7 +847,9 @@ class GPOParser:
 
                                 applocker_rule = {}
                                 # Parse the XML
-                                root = ET.fromstring(e.decoded)
+                                root = self.parse_xml(e.decoded, "%s\\Registry.pol" % path)
+                                if root is None:
+                                    continue
 
                                 applocker_rule['type'] = root.tag
                                 applocker_rule['name'] = root.attrib['Name']
@@ -865,7 +901,7 @@ class GPOParser:
                         "firewall_rules": firewall_data,
                         "action": "Firewall rules:\n" + "\n".join(firewall_data),
                     })
-                elif applocker_data != {}:
+                if applocker_data != {}:
                     self.gpo_changes.append({
                         "type": "applocker",
                         "applocker": applocker_data,

@@ -146,6 +146,9 @@ class ADCS:
         sbase = 'CN=NTAuthCertificates,CN=Public Key Services,CN=Services,%s' % ldap.configurationnamingcontext
         search_filter = '(cn=*)'
         attributes = ['name', 'distinguishedName', 'objectGUID', 'cACertificate', 'nTSecurityDescriptor', 'description', 'whenCreated']
+        schema_guid_dict = (
+            ldap._get_schema_guid_dict([]) if hasattr(ldap, '_get_schema_guid_dict') else {}
+        )
 
         for attr in ldap.query_generator(sbase, search_filter, attributes, query_sd=True):
             domain = ldap.dn_to_domain(str(attr['distinguishedName']))
@@ -237,7 +240,7 @@ class ADCS:
             if 'nTSecurityDescriptor' in attr:
                 sd = bytes(attr['nTSecurityDescriptor'])
             else:
-                return
+                continue
 
             for ace in parse_accesscontrol(sd, (ldap.conn, ldap.defaultdomainnamingcontext)):
                 ace['target'] = name

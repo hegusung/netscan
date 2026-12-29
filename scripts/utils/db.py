@@ -20,7 +20,7 @@ from utils.utils import normalize_path
 import urllib3
 urllib3.disable_warnings()
 
-MAX_BULK = 100
+MAX_BULK = 500
 
 REDACTED = "<redacted>"
 SENSITIVE_SINGLE_VALUE_OPTIONS = frozenset({"--pass", "--hash", "--aes-key"})
@@ -115,6 +115,39 @@ es_mapping = {
             },
             "ip": {
                 "type": "ip"
+            },
+            "doc_type": {
+                "type": "keyword"
+            },
+            "session": {
+                "type": "keyword"
+            },
+            "domain": {
+                "type": "keyword"
+            },
+            "guid": {
+                "type": "keyword"
+            },
+            "hostname": {
+                "type": "keyword"
+            },
+            "service": {
+                "type": "keyword"
+            },
+            "protocol": {
+                "type": "keyword"
+            },
+            "status": {
+                "type": "keyword"
+            },
+            "format": {
+                "type": "keyword"
+            },
+            "username": {
+                "type": "keyword"
+            },
+            "tags": {
+                "type": "keyword"
             },
             "id": {
                 "type": "text",
@@ -1047,16 +1080,41 @@ class Elasticsearch(object):
 
     @classmethod
     def check_index(self):
-        # Create index with correct mapping if it doesn't exist
+        # Keep the default single-node deployment green. Operators with a
+        # multi-node cluster can override Elasticsearch.replicas in config.cfg.
+        replicas = Config.config.getint(
+            'Elasticsearch', 'replicas', fallback=0
+        )
+        if replicas < 0:
+            raise ValueError('Elasticsearch.replicas must not be negative')
+        refresh_interval = Config.config.get(
+            'Elasticsearch', 'refresh_interval', fallback='5s'
+        ).strip()
+        if not refresh_interval:
+            raise ValueError('Elasticsearch.refresh_interval must not be empty')
+
         es = self.get_es_instance()
+        settings = {
+            'number_of_replicas': replicas,
+            'refresh_interval': refresh_interval,
+        }
         if not es[0].indices.exists(index=es[1]):
             Output.minor('Elasticsearch index doesn\'t exist, creating it')
 
+            mapping = dict(es_mapping)
+            mapping['settings'] = {
+                **settings,
+                'number_of_shards': Config.config.getint(
+                    'Elasticsearch', 'shards', fallback=1
+                ),
+            }
             es[0].indices.create(
                 index=es[1],
-                body=es_mapping,
+                body=mapping,
                 ignore=400 # ignore 400 already exists code
             )
+        else:
+            es[0].indices.put_settings(index=es[1], settings=settings)
 
     @classmethod
     def count(self, doc):

@@ -72,20 +72,28 @@ class CA:
         except KeyError:
             self.aces = {}
 
-        if type(attr['cACertificate']) != list:
-            attr['cACertificate'] = [attr['cACertificate']]
+        certificates = attr.get('cACertificate', [])
+        if type(certificates) != list:
+            certificates = [certificates]
 
         self.certthumbprints = []
-        for cert_bytes in attr['cACertificate']:
+        self.has_bc = False
+        self.path_len = 0
+        for cert_bytes in certificates:
             sha1 = hashlib.sha1(bytes(cert_bytes)).hexdigest().upper()
 
             cert = x509.load_der_x509_certificate(bytes(cert_bytes))
 
-            self.cert_name = sha1
             self.certthumbprints.append(sha1)
-            self.cert_chain = [sha1]  # TODO: Actually parse the certificate, Rusthound does this but it is not correct
-
             self.has_bc, self.path_len = get_basic_constraints(cert)
+
+        if len(self.certthumbprints) == 1:
+            self.cert_name = self.certthumbprints[0]
+            self.cert_chain = [self.certthumbprints[0]]
+            self.certthumbprints = self.certthumbprints[0]
+        else:
+            self.cert_name = list(self.certthumbprints)
+            self.cert_chain = list(self.certthumbprints)
 
 
             """
@@ -105,8 +113,6 @@ class CA:
                 self.cert_algo = "Unknown: %s" % type(public_key)
             """
 
-        if len(self.certthumbprints) == 1:
-            self.certthumbprints = self.certthumbprints[0]
 
         if 'crossCertificatePair' in attr:
             self.hascrosscertificatepair = True

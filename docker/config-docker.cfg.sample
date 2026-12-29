@@ -10,6 +10,9 @@ ssl = true
 username = elastic 
 password = netscan
 enable_file_storage = false
+shards = 1
+replicas = 0
+refresh_interval = 5s
 document_storage_file = /tmp/es_file_storage.txt
 # Optional Elastic Agent Builder MCP endpoint used in agent handoff metadata
 mcp_url = http://127.0.0.1:5601/api/agent_builder/mcp

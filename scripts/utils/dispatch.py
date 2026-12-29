@@ -1,7 +1,7 @@
 from utils.process_inputs import process_inputs, count_process_inputs
 from utils.config import Config
 import sys
-from multiprocessing import Process, Manager
+from multiprocessing import Process
 import queue
 import time
 import os
@@ -14,9 +14,10 @@ import json
 
 STOP_WAIT_SECS = 1
 
-manager = Manager()
-
-pg_lock = manager.RLock()
+# Do not create a Manager while this module is imported. Under spawn/forkserver,
+# imports happen while the child is bootstrapping, so starting a Manager here
+# raises the multiprocessing "safe importing of main module" error.
+pg_lock = multiprocessing.RLock()
 tqdm.set_lock(pg_lock)
 
 def dispatch_targets(targets, static_inputs, worker_func, func_args, workers=10, process=True, pg_name=None, delay=0, resume=0):
@@ -66,7 +67,11 @@ def dispatch(gen, gen_size, worker_func, func_args, workers=10, process=True, pg
 
         # Start feeding worker
         feed_queue = multiprocessing.Queue(maxsize=workers*10)
-        feed_thread = Process(target=feedqueue_worker, args=(gen, feed_queue, n_all, 10))
+        # Generators are not picklable under spawn/forkserver. Consume the target
+        # generator in a thread and leave only queues/functions for worker processes.
+        feed_thread = Thread(
+            target=feedqueue_worker, args=(gen, feed_queue, n_all, 10)
+        )
         feed_thread.daemon = True
         feed_thread.start()
 

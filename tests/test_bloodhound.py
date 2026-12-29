@@ -168,6 +168,120 @@ class BloodHoundTests(unittest.TestCase):
         self.assertIn("domain", report["skipped"][0]["reason"])
         self.assertTrue(any(item[0] == "Skipped" for item in output))
 
+    def test_enrollment_service_missing_template_is_reported(self):
+        source = {
+            "guid": "CA-GUID",
+            "domain": "example.local",
+            "name": "CA",
+            "dn": "CN=CA,CN=Enrollment Services,DC=example,DC=local",
+            "description": "",
+            "flags": [],
+            "caname": "CA",
+            "dnshostname": "ca.example.local",
+            "certthumbprints": [],
+            "certname": "",
+            "certchain": [],
+            "hasbasicconstraints": False,
+            "basicconstraintpathlength": 0,
+            "aces": {"aces": [], "is_acl_protected": False},
+            "certificate_templates": ["MissingTemplate"],
+        }
+        module = self._load_exporter([{"_id": "ca-1", "_source": source}])
+        with tempfile.TemporaryDirectory() as directory:
+            output = []
+            module.export_bloodhound_enrollment_services(
+                "session-A",
+                Path(directory),
+                [{"name": "EXAMPLE.LOCAL", "sid": "S-1-5-21-1"}],
+                {},
+                {},
+                output,
+            )
+            report = json.loads(
+                (Path(directory) / "session-A_bloodhound_skipped.json").read_text()
+            )
+
+        self.assertEqual(report["skipped"][0]["record_id"], "ca-1")
+        self.assertIn("template", report["skipped"][0]["reason"])
+
+    def test_rootca_missing_acl_is_reported(self):
+        source = {
+            "guid": "CA-GUID",
+            "domain": "example.local",
+            "name": "CA",
+            "dn": "CN=CA,CN=Certification Authorities,DC=example,DC=local",
+            "description": "",
+            "certthumbprints": [],
+            "certname": "",
+            "certchain": [],
+            "hasbasicconstraints": False,
+            "basicconstraintpathlength": 0,
+            "aces": {},
+        }
+        module = self._load_exporter([{"_id": "ca-1", "_source": source}])
+        with tempfile.TemporaryDirectory() as directory:
+            module.export_bloodhound_rootcas(
+                "session-A",
+                Path(directory),
+                [{"name": "EXAMPLE.LOCAL", "sid": "S-1-5-21-1"}],
+                {},
+                [],
+            )
+            report = json.loads(
+                (Path(directory) / "session-A_bloodhound_skipped.json").read_text()
+            )
+
+        self.assertEqual(report["skipped"][0]["record_id"], "ca-1")
+        self.assertIn("ACL", report["skipped"][0]["reason"])
+
+    def test_rootca_uses_canonical_basic_constraints_name(self):
+        source = {
+            "guid": "CA-GUID",
+            "domain": "example.local",
+            "name": "CA",
+            "dn": "CN=CA,CN=Certification Authorities,DC=example,DC=local",
+            "description": "",
+            "certthumbprints": [],
+            "certname": "",
+            "certchain": [],
+            "hasbasicconstraints": True,
+            "basicconstraintpathlength": 3,
+            "aces": {"aces": [], "is_acl_protected": False},
+        }
+        module = self._load_exporter([{"_id": "ca-1", "_source": source}])
+        with tempfile.TemporaryDirectory() as directory:
+            module.export_bloodhound_rootcas(
+                "session-A",
+                Path(directory),
+                [{"name": "EXAMPLE.LOCAL", "sid": "S-1-5-21-1"}],
+                {},
+                [],
+            )
+            payload = json.loads(
+                (Path(directory) / "session-A_bloodhound_rootcas.json").read_text()
+            )
+
+        self.assertIn("hasbasicconstraints", payload["data"][0]["Properties"])
+        self.assertNotIn("hasbasicconstrains", payload["data"][0]["Properties"])
+
+    def test_rootca_missing_guid_is_reported(self):
+        module = self._load_exporter(
+            [{"_id": "ca-1", "_source": {"domain": "example.local"}}]
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            module.export_bloodhound_rootcas(
+                "session-A",
+                Path(directory),
+                [{"name": "EXAMPLE.LOCAL", "sid": "S-1-5-21-1"}],
+                {},
+                [],
+            )
+            report = json.loads(
+                (Path(directory) / "session-A_bloodhound_skipped.json").read_text()
+            )
+
+        self.assertEqual(report["skipped"][0]["record_id"], "ca-1")
+
 
 if __name__ == "__main__":
     unittest.main()

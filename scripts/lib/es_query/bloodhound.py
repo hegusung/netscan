@@ -25,6 +25,15 @@ def write_skipped_records(session, output_dir, skipped_records, output):
     return output
 
 
+def _skip_adcs_record(skipped_records, item, export_name, reason):
+    source = item.get('_source', {})
+    skipped_records.append({
+        'export': export_name,
+        'record_id': item.get('_id') or source.get('guid') or source.get('dn') or '<unknown>',
+        'reason': reason,
+    })
+
+
 def export_bloodhound_domains(session, links_dict, links_effect, output_dir, user_info, user_sid, group_sid, output):
 
     query = {
@@ -1721,7 +1730,10 @@ def generate_containedby(session):
 
 # ADCS
 
-def export_bloodhound_ntauthstores(session, output_dir, domains, containedby_dict, output):
+def export_bloodhound_ntauthstores(session, output_dir, domains, containedby_dict, output, skipped_records=None):
+    owns_skipped_records = skipped_records is None
+    if skipped_records is None:
+        skipped_records = []
 
     query = {
       "query": {
@@ -1755,6 +1767,8 @@ def export_bloodhound_ntauthstores(session, output_dir, domains, containedby_dic
         source = item['_source']
 
         if not 'guid' in source:
+            _skip_adcs_record(skipped_records, item, 'adcs', 'missing GUID')
+            pg.update(1)
             continue
 
         domain_sid = None
@@ -1764,6 +1778,8 @@ def export_bloodhound_ntauthstores(session, output_dir, domains, containedby_dic
                 break
 
         if domain_sid == None:
+            _skip_adcs_record(skipped_records, item, 'adcs', 'domain not found for record')
+            pg.update(1)
             continue
         
         properties = {
@@ -1781,10 +1797,14 @@ def export_bloodhound_ntauthstores(session, output_dir, domains, containedby_dic
         if 'created_date' in source:
             properties['whencreated'] = int(source['created_date'] / 1000)
 
-        acl_info = source['aces']
+        acl_info = source.get('aces')
+        if not isinstance(acl_info, dict) or 'aces' not in acl_info:
+            _skip_adcs_record(skipped_records, item, 'ntauthstores', 'missing ACL data')
+            pg.update(1)
+            continue
 
         ace_list = process_aces(session, acl_info['aces'])
-        is_acl_protected = acl_info['is_acl_protected']
+        is_acl_protected = acl_info.get('is_acl_protected', False)
         is_deleted = False
 
         properties['isaclprotected'] = is_acl_protected
@@ -1822,9 +1842,15 @@ def export_bloodhound_ntauthstores(session, output_dir, domains, containedby_dic
 
     file.close()
 
+    if owns_skipped_records:
+        output = write_skipped_records(session, output_dir, skipped_records, output)
+
     return output
 
-def export_bloodhound_rootcas(session, output_dir, domains, containedby_dict, output):
+def export_bloodhound_rootcas(session, output_dir, domains, containedby_dict, output, skipped_records=None):
+    owns_skipped_records = skipped_records is None
+    if skipped_records is None:
+        skipped_records = []
 
     query = {
       "query": {
@@ -1858,6 +1884,8 @@ def export_bloodhound_rootcas(session, output_dir, domains, containedby_dict, ou
         source = item['_source']
 
         if not 'guid' in source:
+            _skip_adcs_record(skipped_records, item, 'adcs', 'missing GUID')
+            pg.update(1)
             continue
 
         domain_sid = None
@@ -1867,6 +1895,8 @@ def export_bloodhound_rootcas(session, output_dir, domains, containedby_dict, ou
                 break
 
         if domain_sid == None:
+            _skip_adcs_record(skipped_records, item, 'adcs', 'domain not found for record')
+            pg.update(1)
             continue
         
         properties = {
@@ -1878,17 +1908,21 @@ def export_bloodhound_rootcas(session, output_dir, domains, containedby_dict, ou
             'certthumbprints': source['certthumbprints'],
             'certname': source['certname'],
             'certchain': source['certchain'],
-            'hasbasicconstrains': source['hasbasicconstraints'],
+            'hasbasicconstraints': source['hasbasicconstraints'],
             'basicconstraintpathlength': source['basicconstraintpathlength'],
         }
 
         if 'created_date' in source:
             properties['whencreated'] = int(source['created_date'] / 1000)
 
-        acl_info = source['aces']
+        acl_info = source.get('aces')
+        if not isinstance(acl_info, dict) or 'aces' not in acl_info:
+            _skip_adcs_record(skipped_records, item, 'rootcas', 'missing ACL data')
+            pg.update(1)
+            continue
 
         ace_list = process_aces(session, acl_info['aces'])
-        is_acl_protected = acl_info['is_acl_protected']
+        is_acl_protected = acl_info.get('is_acl_protected', False)
         is_deleted = False
 
         properties['isaclprotected'] = is_acl_protected
@@ -1926,9 +1960,15 @@ def export_bloodhound_rootcas(session, output_dir, domains, containedby_dict, ou
 
     file.close()
 
+    if owns_skipped_records:
+        output = write_skipped_records(session, output_dir, skipped_records, output)
+
     return output
 
-def export_bloodhound_aiacas(session, output_dir, domains, containedby_dict, output):
+def export_bloodhound_aiacas(session, output_dir, domains, containedby_dict, output, skipped_records=None):
+    owns_skipped_records = skipped_records is None
+    if skipped_records is None:
+        skipped_records = []
 
     query = {
       "query": {
@@ -1962,6 +2002,8 @@ def export_bloodhound_aiacas(session, output_dir, domains, containedby_dict, out
         source = item['_source']
 
         if not 'guid' in source:
+            _skip_adcs_record(skipped_records, item, 'adcs', 'missing GUID')
+            pg.update(1)
             continue
 
         domain_sid = None
@@ -1971,6 +2013,8 @@ def export_bloodhound_aiacas(session, output_dir, domains, containedby_dict, out
                 break
 
         if domain_sid == None:
+            _skip_adcs_record(skipped_records, item, 'adcs', 'domain not found for record')
+            pg.update(1)
             continue
         
         properties = {
@@ -1982,7 +2026,7 @@ def export_bloodhound_aiacas(session, output_dir, domains, containedby_dict, out
             'certthumbprints': source['certthumbprints'],
             'certname': source['certname'],
             'certchain': source['certchain'],
-            'hasbasicconstrains': source['hasbasicconstraints'],
+            'hasbasicconstraints': source['hasbasicconstraints'],
             'basicconstraintpathlength': source['basicconstraintpathlength'],
             'crosscertificatepair': source['crosscertificatepair'],
             'hascrosscertificatepair': source['hascrosscertificatepair'],
@@ -1991,10 +2035,14 @@ def export_bloodhound_aiacas(session, output_dir, domains, containedby_dict, out
         if 'created_date' in source:
             properties['whencreated'] = int(source['created_date'] / 1000)
 
-        acl_info = source['aces']
+        acl_info = source.get('aces')
+        if not isinstance(acl_info, dict) or 'aces' not in acl_info:
+            _skip_adcs_record(skipped_records, item, 'aiacas', 'missing ACL data')
+            pg.update(1)
+            continue
 
         ace_list = process_aces(session, acl_info['aces'])
-        is_acl_protected = acl_info['is_acl_protected']
+        is_acl_protected = acl_info.get('is_acl_protected', False)
         is_deleted = False
 
         properties['isaclprotected'] = is_acl_protected
@@ -2032,9 +2080,15 @@ def export_bloodhound_aiacas(session, output_dir, domains, containedby_dict, out
 
     file.close()
 
+    if owns_skipped_records:
+        output = write_skipped_records(session, output_dir, skipped_records, output)
+
     return output
 
-def export_bloodhound_certificate_templates(session, output_dir, domains, containedby_dict, output):
+def export_bloodhound_certificate_templates(session, output_dir, domains, containedby_dict, output, skipped_records=None):
+    owns_skipped_records = skipped_records is None
+    if skipped_records is None:
+        skipped_records = []
 
     templates_dict = {}
 
@@ -2070,6 +2124,8 @@ def export_bloodhound_certificate_templates(session, output_dir, domains, contai
         source = item['_source']
 
         if not 'guid' in source:
+            _skip_adcs_record(skipped_records, item, 'adcs', 'missing GUID')
+            pg.update(1)
             continue
 
         domain_sid = None
@@ -2079,6 +2135,8 @@ def export_bloodhound_certificate_templates(session, output_dir, domains, contai
                 break
 
         if domain_sid == None:
+            _skip_adcs_record(skipped_records, item, 'adcs', 'domain not found for record')
+            pg.update(1)
             continue
         
         properties = {
@@ -2115,10 +2173,14 @@ def export_bloodhound_certificate_templates(session, output_dir, domains, contai
 
         properties['effectiveekus'] = source['effectiveekus']
 
-        acl_info = source['aces']
+        acl_info = source.get('aces')
+        if not isinstance(acl_info, dict) or 'aces' not in acl_info:
+            _skip_adcs_record(skipped_records, item, 'certtemplates', 'missing ACL data')
+            pg.update(1)
+            continue
 
         ace_list = process_aces(session, acl_info['aces'])
-        is_acl_protected = acl_info['is_acl_protected']
+        is_acl_protected = acl_info.get('is_acl_protected', False)
         is_deleted = False
 
         properties['isaclprotected'] = is_acl_protected
@@ -2161,9 +2223,15 @@ def export_bloodhound_certificate_templates(session, output_dir, domains, contai
 
     file.close()
 
+    if owns_skipped_records:
+        output = write_skipped_records(session, output_dir, skipped_records, output)
+
     return output, templates_dict
 
-def export_bloodhound_enrollment_services(session, output_dir, domains, template_dict, containedby_dict, output):
+def export_bloodhound_enrollment_services(session, output_dir, domains, template_dict, containedby_dict, output, skipped_records=None):
+    owns_skipped_records = skipped_records is None
+    if skipped_records is None:
+        skipped_records = []
 
     query = {
       "query": {
@@ -2197,6 +2265,8 @@ def export_bloodhound_enrollment_services(session, output_dir, domains, template
         source = item['_source']
 
         if not 'guid' in source:
+            _skip_adcs_record(skipped_records, item, 'adcs', 'missing GUID')
+            pg.update(1)
             continue
 
         domain_sid = None
@@ -2206,6 +2276,8 @@ def export_bloodhound_enrollment_services(session, output_dir, domains, template
                 break
 
         if domain_sid == None:
+            _skip_adcs_record(skipped_records, item, 'adcs', 'domain not found for record')
+            pg.update(1)
             continue
         
         properties = {
@@ -2220,17 +2292,21 @@ def export_bloodhound_enrollment_services(session, output_dir, domains, template
             'certthumbprints': source['certthumbprints'],
             'certname': source['certname'],
             'certchain': source['certchain'],
-            'hasbasicconstrains': source['hasbasicconstraints'],
+            'hasbasicconstraints': source['hasbasicconstraints'],
             'basicconstraintpathlength': source['basicconstraintpathlength'],
         }
 
         if 'created_date' in source:
             properties['whencreated'] = int(source['created_date'] / 1000)
 
-        acl_info = source['aces']
+        acl_info = source.get('aces')
+        if not isinstance(acl_info, dict) or 'aces' not in acl_info:
+            _skip_adcs_record(skipped_records, item, 'enrollmentservices', 'missing ACL data')
+            pg.update(1)
+            continue
 
         ace_list = process_aces(session, acl_info['aces'])
-        is_acl_protected = acl_info['is_acl_protected']
+        is_acl_protected = acl_info.get('is_acl_protected', False)
         is_deleted = False
 
         properties['isaclprotected'] = is_acl_protected
@@ -2243,9 +2319,23 @@ def export_bloodhound_enrollment_services(session, output_dir, domains, template
         # Templates
 
         template_list = []
+        missing_templates = []
         for template in source['certificate_templates']:
             name = '%s@%s' % (template.upper(), source['domain'].upper())
-            template_list.append(template_dict[name])
+            if name not in template_dict:
+                missing_templates.append(name)
+            else:
+                template_list.append(template_dict[name])
+
+        if missing_templates:
+            _skip_adcs_record(
+                skipped_records,
+                item,
+                'enrollmentservices',
+                'missing certificate template reference(s): %s' % ', '.join(missing_templates),
+            )
+            pg.update(1)
+            continue
 
         # Hosting Computer
         hosting_computer = get_hosting_computer(session, source['dnshostname'])
@@ -2329,6 +2419,9 @@ def export_bloodhound_enrollment_services(session, output_dir, domains, template
     file.write(json.dumps({'data': data, 'meta': meta}))
 
     file.close()
+
+    if owns_skipped_records:
+        output = write_skipped_records(session, output_dir, skipped_records, output)
 
     return output
 

@@ -1053,6 +1053,7 @@ def adscan_worker(target, actions, creds, ldap_protocol, python_ldap, timeout):
                             'aces': entry['aces'],
                             'owner': get_owner(entry['aces']),
                             'gpo_effect': entry['gpo_effect'],
+                            'parse_errors': entry['parse_errors'],
                             'description': entry['description'],
                             'created_date': entry['created_date'],
                         })

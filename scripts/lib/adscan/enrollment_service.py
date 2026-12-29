@@ -47,7 +47,7 @@ class EnrollmentService:
         self.guid = ldap.parse_guid(bytes(attr['objectGUID']))
 
         self.caname = self.dn.split(',')[0].split('=')[1]
-        self.dnshostname = str(attr['dNSHostName'])
+        self.dnshostname = str(attr.get('dNSHostName', ''))
 
         try:
             self.created_date = datetime.strptime(str(attr['whenCreated']), '%Y%m%d%H%M%S.0Z') 
@@ -60,41 +60,52 @@ class EnrollmentService:
         except KeyError:
             self.aces = {}
 
-        if type(attr['cACertificate']) != list:
-            attr['cACertificate'] = [attr['cACertificate']]
+        certificates = attr.get('cACertificate', [])
+        if type(certificates) != list:
+            certificates = [certificates]
 
         self.certthumbprints = []
-        for cert_bytes in attr['cACertificate']:
+        self.has_bc = False
+        self.path_len = 0
+        for cert_bytes in certificates:
             sha1 = hashlib.sha1(bytes(cert_bytes)).hexdigest().upper()
 
             cert = x509.load_der_x509_certificate(bytes(cert_bytes))
 
-            self.cert_name = sha1
             self.certthumbprints.append(sha1)
-            self.cert_chain = [sha1]  # TODO: Actually parse the certificate, Rusthound does this but it is not correct
-
             self.has_bc, self.path_len = get_basic_constraints(cert)
 
         if len(self.certthumbprints) == 1:
+            self.cert_name = self.certthumbprints[0]
+            self.cert_chain = [self.certthumbprints[0]]
             self.certthumbprints = self.certthumbprints[0]
+        else:
+            self.cert_name = list(self.certthumbprints)
+            self.cert_chain = list(self.certthumbprints)
 
         self.flags = []
-        if int(attr['flags']) & 0x1 != 0:
+        flags = int(attr.get('flags', 0))
+        if flags & 0x1 != 0:
             self.flags.append('NO_TEMPLATE_SUPPORT')
-        if int(attr['flags']) & 0x2 != 0:
+        if flags & 0x2 != 0:
             self.flags.append('SUPPORTS_NT_AUTHENTICATION')
-        if int(attr['flags']) & 0x4 != 0:
+        if flags & 0x4 != 0:
             self.flags.append('CA_SUPPORTS_MANUAL_AUTHENTICATION')
-        if int(attr['flags']) & 0x8 != 0:
+        if flags & 0x8 != 0:
             self.flags.append('CA_SERVERTYPE_ADVANCED')
 
 
         self.certificate_templates = []
-        for template in attr['certificateTemplates']:
+        for template in attr.get('certificateTemplates', []):
             self.certificate_templates.append(str(template))
 
         # Registry
-        casecurity_raw, enrollmentagentrights_raw, isissuerspecifiessamenabled_raw = self.get_smb_registry(ldap)
+        if self.dnshostname:
+            casecurity_raw, enrollmentagentrights_raw, isissuerspecifiessamenabled_raw = self.get_smb_registry(ldap)
+        else:
+            casecurity_raw = 'Error: dNSHostName missing'
+            enrollmentagentrights_raw = 'Error: dNSHostName missing'
+            isissuerspecifiessamenabled_raw = 'Error: dNSHostName missing'
 
         if type(casecurity_raw) == str:
             self.casecurity = casecurity_raw

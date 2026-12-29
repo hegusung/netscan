@@ -60,7 +60,8 @@ services:
       - node.name=elasticsearch
       - ELASTIC_PASSWORD=$ELASTIC_PASSWORD
       - discovery.type=single-node
-      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+      - ES_JAVA_OPTS=-Xms6g -Xmx6g
+      - bootstrap.memory_lock=true
       - xpack.security.enabled=true
       - xpack.security.http.ssl.enabled=true
       - xpack.security.http.ssl.key=certs/elasticsearch/elasticsearch.key
@@ -78,6 +79,10 @@ services:
       - es_data:/usr/share/elasticsearch/data
     ports:
       - 127.0.0.1:9200:9200
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
     networks:
       - netscan-network
     depends_on:

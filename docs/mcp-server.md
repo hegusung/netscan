@@ -244,8 +244,10 @@ replaced with a private per-job directory. Once the job is complete, call
 `netscan://scans/{scan_id}/artifacts/{artifact_id}` resource. This prevents a
 client from selecting arbitrary server filesystem output paths. `owned` can mark
 known compromised users and computers in the configured Neo4j instance, while
-`enrich_gpos` and `gpo_admins` provide additional GPO analysis. These actions are
-not substitutes for the initial AD and SMB collection.
+`enrich_gpos` and `gpo_admins` provide additional GPO analysis. Malformed
+BloodHound source records are skipped and listed in the session's
+`*_bloodhound_skipped.json` artifact. These actions are not substitutes for the
+initial AD and SMB collection.
 
 ### Agent workflow with Kibana and Elasticsearch
 

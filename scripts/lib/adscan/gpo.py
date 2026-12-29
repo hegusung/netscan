@@ -443,6 +443,7 @@ class GPO:
 
         self.gpo_effect = gpo_parser.gpo_effect
         self.gpo_changes = gpo_parser.gpo_changes
+        self.parse_errors = gpo_parser.parse_errors
 
 
     def to_json(self):
@@ -455,6 +456,7 @@ class GPO:
             'aces': self.aces,
             'gpo_effect': self.gpo_effect,
             'gpo_changes': self.gpo_changes,
+            'parse_errors': self.parse_errors,
             'description': self.description,
             'created_date': self.created_date,
         }

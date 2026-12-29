@@ -34,7 +34,7 @@ class CertificateTemplate:
 
         self.domain = ldap.dn_to_domain(str(attr['distinguishedName']))
         self.name = str(attr['name'])
-        self.displayname = str(attr['displayName'])
+        self.displayname = str(attr.get('displayName', ''))
         self.description = str(attr['description']) if 'description' in attr else ''
         self.dn = str(attr['distinguishedName'])
         self.guid = ldap.parse_guid(bytes(attr['objectGUID']))
@@ -80,20 +80,18 @@ class CertificateTemplate:
             self.authorizedsignature = int(attr['msPKI-RA-Signature'])
 
         self.applicationpolicies = []
-        if 'msPKI-Certificate-Application-Policy' in attr:
-            if type(attr['msPKI-Certificate-Application-Policy']) != list:
-                attr['msPKI-Certificate-Application-Policy'] = [attr['msPKI-Certificate-Application-Policy']]
-
-            for item in attr['msPKI-Certificate-Application-Policy']:
-               self.applicationpolicies.append(str(item))
+        application_policies = attr.get('msPKI-RA-Application-Policies', [])
+        if type(application_policies) != list:
+            application_policies = [application_policies]
+        for item in application_policies:
+            self.applicationpolicies.append(str(item))
 
         self.certificateapplicationpolicy = []
-        if 'msPKI-Certificate-Application-Policy' in attr:
-            if type(attr['msPKI-Certificate-Application-Policy']) != list:
-                attr['msPKI-Certificate-Application-Policy'] = [attr['msPKI-Certificate-Application-Policy']]
-
-            for item in attr['msPKI-Certificate-Application-Policy']:
-               self.certificateapplicationpolicy.append(str(item))
+        certificate_application_policy = attr.get('msPKI-Certificate-Application-Policy', [])
+        if type(certificate_application_policy) != list:
+            certificate_application_policy = [certificate_application_policy]
+        for item in certificate_application_policy:
+            self.certificateapplicationpolicy.append(str(item))
 
         self.issuancepolicies = []
         if 'msPKI-RA-Policies' in attr:
@@ -103,12 +101,12 @@ class CertificateTemplate:
             for item in attr['msPKI-RA-Policies']:
                self.issuancepolicies.append(str(item))
 
-        self.oid = str(attr['msPKI-Cert-Template-OID'])
+        self.oid = str(attr.get('msPKI-Cert-Template-OID', ''))
 
         self.schemaversion = int(attr['msPKI-Template-Schema-Version']) if 'msPKI-Template-Schema-Version' in attr else 0
 
-        self.validityperiod = humanize_pki_period(bytes(attr['pKIExpirationPeriod']))
-        self.renewalperiod = humanize_pki_period(bytes(attr['pKIOverlapPeriod']))
+        self.validityperiod = humanize_pki_period(bytes(attr['pKIExpirationPeriod'])) if 'pKIExpirationPeriod' in attr else '0 seconds'
+        self.renewalperiod = humanize_pki_period(bytes(attr['pKIOverlapPeriod'])) if 'pKIOverlapPeriod' in attr else '0 seconds'
 
         if self.schemaversion == 1 and len(self.eku) > 0:
             self.effectiveekus = self.eku

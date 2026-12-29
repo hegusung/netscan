@@ -665,6 +665,7 @@ def export_local_hashes(session, output_dir):
 
 def export_bloodhound(session, output_dir):
     global output
+    os.makedirs(output_dir, exist_ok=True)
     output = []
     skipped_records = []
 
@@ -700,11 +701,27 @@ def export_bloodhound(session, output_dir):
 
     # ADCS
 
-    output = export_bloodhound_ntauthstores(session, output_dir, domains, containedby_dict, output)
-    output = export_bloodhound_rootcas(session, output_dir, domains, containedby_dict, output)
-    output = export_bloodhound_aiacas(session, output_dir, domains, containedby_dict, output)
-    output, templates = export_bloodhound_certificate_templates(session, output_dir, domains, containedby_dict, output)
-    output = export_bloodhound_enrollment_services(session, output_dir, domains, templates, containedby_dict, output)
+    output = export_bloodhound_ntauthstores(
+        session, output_dir, domains, containedby_dict, output, skipped_records
+    )
+    output = export_bloodhound_rootcas(
+        session, output_dir, domains, containedby_dict, output, skipped_records
+    )
+    output = export_bloodhound_aiacas(
+        session, output_dir, domains, containedby_dict, output, skipped_records
+    )
+    output, templates = export_bloodhound_certificate_templates(
+        session, output_dir, domains, containedby_dict, output, skipped_records
+    )
+    output = export_bloodhound_enrollment_services(
+        session,
+        output_dir,
+        domains,
+        templates,
+        containedby_dict,
+        output,
+        skipped_records,
+    )
 
     output = write_skipped_records(session, output_dir, skipped_records, output)
 
